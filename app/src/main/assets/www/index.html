@@ -258,8 +258,8 @@ if (window.NativeNet){
 <script src="escuchar.js"></script>
 <script src="medir.js"></script>
 <script>
-(function(){ const f=window.__f26onTcp; let rx=0;
-  window.__f26onTcp=(id,ev,p)=>{ if(ev==='data'){ rx+=Math.round(p.length*3/4); if(rx<200000) dlog(`TCP #${id} recibí ${Math.round(p.length*3/4)} bytes (total ${rx})`); } else dlog(`TCP #${id} ${ev}${p?': '+p:''}`); return f(id,ev,p); };
+(function(){ const f=window.__f26onTcp; let rx=0, nrx=0;
+  window.__f26onTcp=(id,ev,p)=>{ if(ev==='data'){ rx+=Math.round(p.length*3/4); nrx++; if(nrx<=40) dlog(`TCP #${id} recibí ${Math.round(p.length*3/4)} bytes (total ${rx})`); } else dlog(`TCP #${id} ${ev}${p?': '+p:''}`); return f(id,ev,p); };
   const g=window.__f26onUdp; let nu=0; window.__f26onUdp=(id,b,a,pt)=>{ if(++nu<=5) dlog(`UDP #${id} paquete de ${a}:${pt}`); return g(id,b,a,pt); };
 })();
 const N_CH = 16;

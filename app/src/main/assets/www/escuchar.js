@@ -64,7 +64,7 @@
 
   // ---------- Entrada de audio desde Java ----------
   window.__f26onAudioInfo = (nombre, ch, rate) => {
-    if (!ch) { setEstado('Error de audio', true); if (window.dlog) dlog('audio: ' + nombre); return; }
+    if (!ch) { setEstado('Error de audio', true); $('esDev').innerHTML = '<span style="color:#ff9b7a">' + String(nombre).replace(/</g,'&lt;') + '</span>'; if (window.dlog) dlog('audio: ' + nombre); activo = false; $('esBtn').textContent = 'Escuchar'; return; }
     if (window.dlog) dlog(`audio: ${nombre} · ${ch} canal(es) · ${rate} Hz`);
     nch = ch; sr = rate; kState = makeK(sr);
     $('esDev').textContent = `${nombre} · ${ch === 2 ? 'estéreo' : 'mono'} · ${rate / 1000} kHz`;
@@ -353,7 +353,7 @@
     if ([...sel.options].some(o => o.value === val)) sel.value = val;
     const dev = NA.desktop ? (sel.value || '-1') : parseInt(sel.value || '-1');
     const err = NA.start(dev, 48000, 2);
-    if (err) { if (window.dlog) dlog('audio: ' + err); setEstado('no pude abrir la entrada de audio', true); return false; }
+    if (err) { if (window.dlog) dlog('audio: ' + err); setEstado('no pude abrir la entrada de audio', true); $('esDev').innerHTML = '<span style="color:#ff9b7a">' + String(err).replace(/</g,'&lt;') + '</span>'; return false; }
     activo = true; reset(); setEstado('escuchando'); $('esBtn').textContent = 'Parar';
     return true;
   }
