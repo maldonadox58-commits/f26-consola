@@ -107,6 +107,18 @@
   table.geq th{color:var(--dim);font-weight:600}
   table.geq td:first-child,table.geq th:first-child{text-align:left}
   .cut{color:#ff9b7a;font-weight:700}.boost{color:#7ac4ff;font-weight:700}
+  .ctl{display:flex;align-items:center;gap:8px;width:100%;font-size:12px;color:var(--dim)}
+  .ctl label{display:flex;align-items:center;gap:6px;cursor:pointer}
+  .ctl input{width:18px;height:18px}
+  body.control .ro{display:none}
+  body.control header{border-bottom:2px solid #c0392b}
+  .ctlon{display:none;color:#ff9b7a;font-weight:700}
+  body.control .ctlon{display:inline}
+  .ctrlrow{display:none;gap:4px;flex-wrap:wrap;margin-top:6px}
+  body.control .ctrlrow{display:flex}
+  .ctrlrow button{width:auto;margin:0;padding:6px 9px;font-size:12px}
+  #undoBtn{width:auto;margin:0;padding:5px 10px;font-size:12px;display:none}
+  body.control #undoBtn{display:inline-block}
   .nonative{background:#3a2a0a;color:#ffd58a;font-size:12px;padding:8px 12px}
   @media (max-width:820px){ main{flex-direction:column} aside{width:100%;flex-basis:auto} }
 </style>
@@ -122,7 +134,10 @@
     <button id="btnCon">Conectar</button>
     <button id="btnDemo" class="sec">Demo</button>
   </div>
-  <span class="ro">🔒 Solo lectura: no cambia nada en la consola</span>
+  <div class="ctl"><label><input type="checkbox" id="ctlSw"> Control de la consola</label>
+    <span class="ro">🔒 Solo lectura: no cambia nada en la consola</span>
+    <span class="ctlon">🔓 CONTROL ACTIVADO</span>
+    <button id="undoBtn" class="sec">Deshacer</button></div>
 </header>
 <div class="tabs"><button id="tabConsola" class="on">Consola</button><button id="tabEscuchar">Escuchar</button><button id="tabFase">Fase</button></div>
 <section id="panelEscuchar" hidden>
@@ -201,8 +216,9 @@
 </main>
 <div class="sheet" id="sheet" hidden><div class="box">
   <div style="display:flex;justify-content:space-between;align-items:center"><div><h2 id="shName">—</h2><div class="sub" id="shSub"></div></div>
-  <button class="mini sec" id="shClose" style="margin:0">Cerrar</button></div>
+  <div style="display:flex;gap:6px"><button class="mini sec" id="shUndo" style="margin:0;display:none">Deshacer</button><button class="mini sec" id="shClose" style="margin:0">Cerrar</button></div></div>
   <div class="kv" id="shKv"></div>
+  <div class="ctrlrow" id="shCtl"></div>
   <canvas class="eqc" id="shCurve" width="700" height="170"></canvas>
   <div class="hint" style="margin-top:4px">Curva aproximada (HPF y Q estimados). Los valores de la tabla son los de la consola.</div>
   <table class="eq" id="shEq"></table>
@@ -418,6 +434,57 @@ function meterLoop(){
   requestAnimationFrame(meterLoop);
 }
 
+// ---------- Control de la consola (escritura) ----------
+let control = false; const pila = [];
+const inv = {
+  gain: db => Math.max(0, Math.min(1, db / 60)),
+  hpf: hz => hz <= 0 ? 0 : Math.max(0, Math.min(1, Math.log(hz / 36) / Math.log(1000 / 36))),
+  eqHz: hz => Math.max(0, Math.min(1, Math.log(hz / 36) / Math.log(500))),
+  eqDb: db => Math.max(0, Math.min(1, db / 30 + 0.5)),
+};
+function escribirPV(key, valor){
+  if (!client || !control) return false;
+  const B = window.Buffer;
+  const f = B.alloc(4); f.writeFloatLE(valor);
+  client._sendPacket('PV', B.concat([B.from(key + '\x00\x00\x00'), f]));
+  // reflejar de inmediato en el estado local (la consola confirmará después)
+  try { client.state.set(key.split('/'), key.endsWith('/volume') ? valor * 100 : (/\/(mute|48v|on|eqallon|eqbandon\d|limiteron)$/.test(key) ? !!valor : valor)); } catch(e){}
+  dlog('→ consola: ' + key + ' = ' + (+valor).toFixed(3));
+  return true;
+}
+function rawActual(key){ const v = num(g(key)); return key.endsWith('/volume') && v != null ? v / 100 : v; }
+function cambiar(key, nuevo, desc){
+  if (!control){ toast('Activa "Control de la consola" arriba para poder cambiar valores'); return false; }
+  if (!client){ toast('Conecta la consola primero'); return false; }
+  const viejo = rawActual(key);
+  if (!escribirPV(key, nuevo)) return false;
+  pila.push({ key, viejo, nuevo, desc, t: Date.now() });
+  actualizarUndo(); readChannels(); render();
+  return true;
+}
+function grupo(cambios, desc){ // varios cambios que se deshacen juntos
+  if (!control || !client){ toast(!control ? 'Activa "Control de la consola" arriba' : 'Conecta la consola primero'); return false; }
+  const items = cambios.map(([key, nuevo]) => ({ key, viejo: rawActual(key), nuevo }));
+  items.forEach(it => escribirPV(it.key, it.nuevo));
+  pila.push({ grupo: items, desc, t: Date.now() }); actualizarUndo(); readChannels(); render(); return true;
+}
+function deshacer(){
+  const u = pila.pop(); if (!u) return;
+  const items = u.grupo || [u];
+  items.slice().reverse().forEach(it => { if (it.viejo != null) escribirPV(it.key, it.viejo); });
+  toast('Deshecho: ' + u.desc); actualizarUndo(); readChannels(); render();
+}
+function actualizarUndo(){ const su = $('shUndo'); su.style.display = control ? 'inline-block' : 'none'; su.disabled = !pila.length; su.textContent = pila.length ? `Deshacer (${pila.length})` : 'Deshacer';
+  const b = $('undoBtn'); b.textContent = pila.length ? `Deshacer (${pila.length})` : 'Deshacer'; b.disabled = !pila.length; b.title = pila.length ? pila[pila.length-1].desc : ''; }
+$('undoBtn').onclick = deshacer; $('shUndo').onclick = deshacer;
+$('ctlSw').onchange = e => {
+  if (e.target.checked && !confirm('¿Activar el control? La app podrá cambiar faders, mutes, EQ y HPF de la consola. Cada cambio se puede deshacer.')){ e.target.checked = false; return; }
+  control = e.target.checked; document.body.classList.toggle('control', control); actualizarUndo();
+  dlog('control ' + (control ? 'ACTIVADO' : 'desactivado'));
+  if (abiertoCh) pintarCanal();
+};
+window.F26Control = { cambiar, grupo, activo: () => control && !!client, inv };
+
 // ---------- Detalle de canal ----------
 let abiertoCh = null;
 function abrirCanal(n){ abiertoCh = n; $('sheet').hidden = false; pintarCanal(); }
@@ -440,6 +507,14 @@ function pintarCanal(){
   if (!c.eqOn) h += '<tr class="off"><td colspan="4">EQ apagado en este canal</td></tr>';
   $('shEq').innerHTML = h;
   dibujarCurva(c);
+  // controles (solo visibles con Control activado)
+  const b = `line/ch${c.n}`, fd = faderToDb(c.volume);
+  const btn = (txt, fn) => `<button class="sec" onclick="${fn}">${txt}</button>`;
+  let ctl = btn('Fader −1', `ajFader(${c.n},-1)`) + btn('Fader +1', `ajFader(${c.n},1)`) + btn(c.mute ? 'Quitar mute' : 'Mute', `F26Control.cambiar('${b}/mute',${c.mute?0:1},'CH ${c.n} ${c.mute?'quitar mute':'mute'}')`)
+    + btn('Gain −1', `ajGain(${c.n},-1)`) + btn('Gain +1', `ajGain(${c.n},1)`)
+    + btn('HPF ↓', `ajHpf(${c.n},1/1.12)`) + btn('HPF ↑', `ajHpf(${c.n},1.12)`);
+  c.bands.forEach((bd, i) => { if (bd.f == null) return; ctl += btn(`${nombres[i]} −1 dB`, `ajBanda(${c.n},${i+1},-1)`) + btn(`${nombres[i]} +1 dB`, `ajBanda(${c.n},${i+1},1)`); });
+  $('shCtl').innerHTML = ctl;
 }
 // Respuesta aproximada con filtros RBJ a 48 kHz
 function magBiquad(bq, f){ const w = 2*Math.PI*f/48000, c1=Math.cos(w), c2=Math.cos(2*w), s1=Math.sin(w), s2=Math.sin(2*w);
@@ -468,6 +543,24 @@ function dibujarCurva(c){
   x.stroke();
   if (c.eqOn) c.bands.forEach((b,i)=>{ if (!b.on || b.f == null) return; x.beginPath(); x.fillStyle='#fff'; x.arc(fx(eqHz(b.f)), dy(eqDb(b.g)), 6, 0, 7); x.fill(); x.fillStyle='#111'; x.font='bold 9px system-ui'; x.fillText(i+1, fx(eqHz(b.f))-3, dy(eqDb(b.g))+3); });
 }
+
+// Ajustes rápidos desde la hoja del canal
+function ajFader(n, d){ const c = state.channels[n-1]; const db = faderToDb(c.volume); const nuevo = Math.min(10, (isFinite(db) ? db : -84) + d);
+  F26Control.cambiar(`line/ch${n}/volume`, (nuevo <= -84 ? 0 : curve(nuevo)) / 100, `CH ${n} fader ${fmtDb(nuevo)} dB`); }
+function ajGain(n, d){ const c = state.channels[n-1]; if (c.gain == null) return; const nuevo = Math.max(0, Math.min(60, gainDb(c.gain) + d));
+  F26Control.cambiar(`line/ch${n}/preampgain`, inv.gain(nuevo), `CH ${n} ganancia ${sgn(nuevo)} dB`); }
+function ajHpf(n, k){ const c = state.channels[n-1]; const hz = c.hpf > 0.001 ? hpfHz(c.hpf) : 36; let nuevo = hz * k; if (nuevo < 36) nuevo = 0; nuevo = Math.min(1000, nuevo);
+  F26Control.cambiar(`line/ch${n}/filter/hpf`, inv.hpf(nuevo), `CH ${n} HPF ${nuevo ? fmtHz(nuevo) : 'apagado'}`); }
+function ajBanda(n, i, d){ const c = state.channels[n-1], bd = c.bands[i-1]; const nuevo = Math.max(-15, Math.min(15, eqDb(bd.g) + d));
+  const cambios = [[`line/ch${n}/eq/eqgain${i}`, inv.eqDb(nuevo)]];
+  if (!c.eqOn) cambios.push([`line/ch${n}/eq/eqallon`, 1]); if (!bd.on) cambios.push([`line/ch${n}/eq/eqbandon${i}`, 1]);
+  F26Control.grupo(cambios, `CH ${n} EQ banda ${i} ${sgn(nuevo)} dB`); }
+// Cortar en una frecuencia: usa la banda media más cercana (L-Mid < 1 kHz ≤ H-Mid)
+function cortarEn(n, hz, db){ const c = state.channels[n-1]; const i = hz < 1000 ? 2 : 3; const bd = c.bands[i-1];
+  const actual = bd && bd.g != null ? eqDb(bd.g) : 0;
+  const cambios = [[`line/ch${n}/eq/eqfreq${i}`, inv.eqHz(hz)], [`line/ch${n}/eq/eqgain${i}`, inv.eqDb(Math.max(-15, actual + db))], [`line/ch${n}/eq/eqbandon${i}`, 1], [`line/ch${n}/eq/eqallon`, 1]];
+  return F26Control.grupo(cambios, `CH ${n} ${c.name}: ${i===2?'L-Mid':'H-Mid'} ${fmtHz(hz)} ${sgn(actual+db)} dB`); }
+window.F26Control.cortarEn = cortarEn;
 
 // ---------- Registro ----------
 const KEY = 'f26c_registros';

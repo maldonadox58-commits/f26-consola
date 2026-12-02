@@ -235,7 +235,8 @@
           .map(c => { const corte = (c.eqOn ? c.bands : []).some(bb => bb.on && bb.f != null && Math.abs(Math.log2(c.hz(bb.f) / fz)) < 0.5 && c.db(bb.g) <= -2);
                       const hpfAlto = c.hpf > 0.001 && c.hpfHz > fz; return { c, corte, hpfAlto }; })
           .filter(o => !o.corte && !o.hpfAlto).map(o => ({ ...o, score: o.c.meter + (z.pref && z.pref.test(o.c.name) ? 12 : 0) })).sort((a, b) => b.score - a.score).slice(0, 3);
-        if (cand.length) sug = '<div class="sug">Revisa: ' + cand.map(o => `<b>CH ${o.c.n} ${o.c.name}</b>`).join(', ') + ` · prueba cortar 2–3 dB cerca de ${fmtHz(fz)} (Q ≈ 1.5)` + (fz <= 250 ? ' o sube el HPF.' : '.') + '</div>';
+        if (cand.length) { sug = '<div class="sug">Revisa: ' + cand.map(o => `<b>CH ${o.c.n} ${o.c.name}</b>`).join(', ') + ` · prueba cortar 2–3 dB cerca de ${fmtHz(fz)}` + (fz <= 250 ? ' o sube el HPF.' : '.') + '</div>';
+          sug += '<div class="ctrlrow">' + cand.map(o => `<button class="sec" onclick="aplicarCorte(${o.c.n},${Math.round(fz)},'${o.c.name.replace(/'/g,'')}')">Aplicar −3 dB @ ${fmtF(fz)} en ${o.c.name}</button>`).join('') + '</div>'; }
         sug += `<div class="sug">En el GEQ del Main: banda ${fmtF(fz)} −2 dB si el problema es del sistema y no de un canal.</div>`;
       } else if (d < 0) sug = `<div class="sug">Antes de subir con EQ, revisa que nada esté cortando ahí (HPF, GEQ) y el balance de faders.</div>`;
       html += `<div class="zona ${d > 0 ? 'alto' : 'bajo'}"><b>${z.n}: ${d > 0 ? '+' : '−'}${Math.abs(d).toFixed(1)} dB</b> <span>(peor en ${fmtF(fz)})</span><div>${d > 0 ? z.msgAlto : z.msgBajo}</div>${sug}</div>`;
@@ -271,6 +272,12 @@
       + `<table class="geq"><tr><th>Banda</th><th>Medido (dB)</th><th>GEQ sugerido</th></tr>${filas}</table>`
       + `<div class="hint">Basado en ${Math.round(longCount * 2048 / sr)} s. Referencia plana alineada al promedio de 200 Hz–4 kHz. Cortes máximos de 6 dB y subidas máximas de 3 dB; en graves no sube nada. Mide en 2 o 3 puntos del público antes de aplicar: si una banda solo sale mal en un punto, es el cuarto y no el sistema.</div>`;
   }
+
+  window.aplicarCorte = (n, hz, nombre) => {
+    if (!window.F26Control || !F26Control.activo()) { alert('Activa "Control de la consola" arriba (y conecta la consola) para aplicar.'); return; }
+    if (!confirm(`¿Cortar 3 dB en ${fmtHz(hz)} en CH ${n} ${nombre}?\n\nSe usa la banda media del EQ más cercana. Puedes deshacerlo con el botón Deshacer.`)) return;
+    F26Control.cortarEn(n, hz, -3);
+  };
 
   // ---------- Controles ----------
   function iniciar() {
