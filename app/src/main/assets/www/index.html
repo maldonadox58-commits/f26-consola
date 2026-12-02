@@ -802,6 +802,14 @@ function tab(n){ if (n !== 'c'){ $('sheet').hidden = true; abiertoCh = null; }
 $('tabConsola').onclick = () => tab('c'); $('tabEscuchar').onclick = () => tab('e'); $('tabFase').onclick = () => tab('f'); $('tabBalance').onclick = () => tab('b'); $('tabPiloto').onclick = () => tab('p');
 F26Escuchar.init(); F26Fase.init(); F26Balance.init(); F26Piloto.init();
 
+// ---------- Resumen periódico en el diagnóstico ----------
+setInterval(() => {
+  if (!client) return;
+  const C = state.channels, son = C.filter(c => !c.mute && c.meter > -50);
+  const pen = ($('piPensando') && $('piPensando').textContent) || '';
+  dlog(`estado: MUSICA ${C[0].meter.toFixed(0)} dB${C[0].mute ? ' (mute)' : ''} · Mano ${C[1].meter.toFixed(0)} dB${C[1].mute ? ' (mute)' : ''} · sonando ${son.length}: ${son.map(c => c.n).join(',') || '—'} · control ${control ? 'sí' : 'no'} · piloto ${$('piOn') && $('piOn').checked ? $('piModo').value : 'apagado'}${pen ? ' · «' + pen.slice(0, 90) + '»' : ''}`);
+}, 20000);
+
 // ---------- Inicio ----------
 try { $('ver').textContent = 'v' + (window.F26_VERSION || '?'); } catch(e){}
 try { $('ip').value = localStorage.getItem('f26c_ip') || ''; } catch(e){}
