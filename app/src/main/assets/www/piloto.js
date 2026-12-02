@@ -65,7 +65,7 @@
       const obj = /cant|voz|coro|domingo/i.test(c.name) ? 4 : /baj|bass/i.test(c.name) ? 5 : 3;
       if ((gr < 0.5 && thr > -2) || gr > 10) {
         if (!frio(c.n, 'comp', 30000)) continue;
-        const rs = r < 1.5 ? 3 : r, nThr = Math.max(-56, Math.min(0, pico - obj / (1 - 1 / rs)));
+        const rDef = /baj|bass/i.test(c.name) ? 4 : 3, rs = (r < 1.5 || r > 6) ? rDef : r, nThr = Math.max(-56, Math.min(0, pico - obj / (1 - 1 / rs)));
         const gn = U().compGain(k.gain), nGn = Math.max(0, Math.min(28, gn + (obj - gr) * 0.5));
         const b = `line/ch${c.n}/comp`;
         compHecho.add(c.n);
@@ -124,7 +124,11 @@
           return true;
         } else {
           // falta la zona: si este canal tiene un corte cerca, quitárselo de a 1 dB (sin pasar de 0)
-          const bands = c.bands.map((bd, k) => ({ bd, i: k + 1 })).filter(o => o.bd && o.bd.on && o.bd.f != null && o.bd.g != null && U().eqDb(o.bd.g) <= -1 && Math.abs(Math.log2(U().eqHz(o.bd.f) / z.fz)) < 1);
+          const cargadas = F26Escuchar.zonas().filter(o => o.d > 2);
+          const enZona = f => f >= z.lo / 1.26 && f <= z.hi * 1.26;
+          const enCargada = f => cargadas.some(o => f >= o.lo / 1.26 && f <= o.hi * 1.26);
+          const bands = c.bands.map((bd, k) => ({ bd, i: k + 1 })).filter(o => o.bd && o.bd.on && o.bd.f != null && o.bd.g != null && U().eqDb(o.bd.g) <= -1
+            && enZona(U().eqHz(o.bd.f)) && !enCargada(U().eqHz(o.bd.f)));
           if (!bands.length || !c.eqOn) continue;
           bands.sort((a, b) => U().eqDb(a.bd.g) - U().eqDb(b.bd.g));
           const { bd, i } = bands[0], actual = U().eqDb(bd.g), nuevo = Math.min(0, actual + 1);

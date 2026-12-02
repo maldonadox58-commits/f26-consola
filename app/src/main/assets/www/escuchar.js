@@ -404,7 +404,7 @@
       const off = idx.reduce((s, b) => s + (bandsSlow[b] - ref(b)), 0) / idx.length;
       const dev = b => bandsSlow[b] - ref(b) - off;
       return ZONAS.map(z => { const bs = idx.filter(b => ISO[b] >= z.lo && ISO[b] <= z.hi); const d = bs.reduce((s, b) => s + dev(b), 0) / bs.length;
-        const peor = bs.reduce((a, b) => dev(b) > dev(a) ? b : a); return { n: z.n, pref: z.pref, d, fz: ISO[peor] }; });
+        const peor = bs.reduce((a, b) => dev(b) > dev(a) ? b : a); return { n: z.n, pref: z.pref, d, fz: ISO[peor], lo: z.lo, hi: z.hi }; });
     },
     rangoDe,
   };

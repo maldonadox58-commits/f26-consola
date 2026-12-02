@@ -674,7 +674,7 @@ function pintarComp(c){
     else if (c.comp && pico != null && gr > 10) avisos += `<div class="zona alto"><b>Comprime mucho (≈${gr.toFixed(0)} dB)</b><div>Puede sonar aplastado y sin dinámica.</div></div>`;
     if (pico != null){
       const objetivoGR = /cant|voz|coro|domingo/i.test(c.name) ? 4 : /baj|bass/i.test(c.name) ? 5 : 3;
-      const rs = /baj|bass/i.test(c.name) ? 4 : 3;
+      const rs = /baj|bass/i.test(c.name) ? 4 : 3;   // ratio sugerido siempre razonable
       const nuevoThr = Math.max(-56, Math.min(0, pico - objetivoGR / (1 - 1 / rs)));
       const nuevaGan = Math.max(0, Math.min(28, gn - (gr - objetivoGR) * 0.5));
       avisos += `<div class="hint">Pico medido (últimos 10 s): <b>${pico.toFixed(1)} dBFS</b>. Sugerencia: umbral <b>${nuevoThr.toFixed(0)} dB</b>, ratio <b>${rs}:1</b> → comprime ≈${objetivoGR} dB.</div>`;
