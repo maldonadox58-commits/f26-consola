@@ -75,6 +75,8 @@
   .kv b{display:block;font-size:15px}
   .kv span{font-size:10px;color:var(--dim)}
   .kv .off b{color:#555}
+  .kv .alerta{border-color:#7a2020;background:#3a1010}
+  .kv .alerta b{color:#ff9b7a}
   table.eq{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums;margin-top:6px}
   table.eq th{color:var(--dim);font-weight:600;font-size:11px;text-align:right;padding:4px}
   table.eq td{text-align:right;padding:5px 4px;border-top:1px solid var(--line)}
@@ -122,7 +124,7 @@
   </div>
   <span class="ro">🔒 Solo lectura: no cambia nada en la consola</span>
 </header>
-<div class="tabs"><button id="tabConsola" class="on">Consola</button><button id="tabEscuchar">Escuchar</button></div>
+<div class="tabs"><button id="tabConsola" class="on">Consola</button><button id="tabEscuchar">Escuchar</button><button id="tabFase">Fase</button></div>
 <section id="panelEscuchar" hidden>
   <div class="card">
     <div class="row"><b style="font-size:15px">Escuchar la mezcla</b><span id="esEstado" class="pill">detenido</span></div>
@@ -147,6 +149,41 @@
       <select id="esModo" style="flex:1"><option value="mezcla">Mezcla (música / banda)</option><option value="rosa">Ruido rosa (medir el sistema)</option></select></div>
     <div class="row" style="margin-top:8px"><button id="esAnalizar">Analizar</button></div>
     <div id="esDiag"><div class="hint">Toca <b>Escuchar</b> con la banda tocando, espera 10–20 s y luego <b>Analizar mezcla</b>. Las sugerencias cruzan lo que se oye con los nombres, medidores y EQ de la consola.</div></div>
+  </div>
+</section>
+<section id="panelFase" hidden style="padding:12px">
+  <div class="card">
+    <div class="row"><b style="font-size:15px">Fase y respuesta (doble canal)</b><span id="fdEstado" class="pill">detenido</span></div>
+    <div class="hint" style="margin-top:4px">UMC <b>entrada 1</b>: micrófono dbx (48V) en el público. <b>Entrada 2</b>: la misma señal que mandas al sistema, por cable (salida de la consola o del iPad). Usa ruido rosa o música.</div>
+    <div class="row" style="margin-top:8px">
+      <button id="fdBtn">Medir</button><button id="fdBuscar" class="sec">Buscar delay</button><button id="fdReset" class="sec">Reiniciar promedio</button>
+    </div>
+    <div class="kv" style="margin-top:10px;grid-template-columns:repeat(3,1fr)">
+      <div><b id="fdDelay">—</b><span>Delay</span></div>
+      <div><b id="fdDist">—</b><span>Distancia</span></div>
+      <div><b id="fdPol">—</b><span>Polaridad</span></div>
+    </div>
+    <div class="row" style="margin-top:6px"><span class="hint" style="margin:0">Ajustar delay:</span>
+      <button class="mini sec" id="fdMenos1" style="margin:0">−1 ms</button><button class="mini sec" id="fdMenos" style="margin:0">−0.1</button>
+      <button class="mini sec" id="fdMas" style="margin:0">+0.1</button><button class="mini sec" id="fdMas1" style="margin:0">+1 ms</button></div>
+    <div class="hint" id="fdNiv">—</div>
+    <div style="margin-top:8px;font-size:12px;color:var(--dim)">Magnitud (dB) · sombra = coherencia</div>
+    <canvas class="rta" id="fdMag" width="760" height="230" style="margin-top:4px"></canvas>
+    <div style="margin-top:8px;font-size:12px;color:var(--dim)">Fase (°)</div>
+    <canvas class="rta" id="fdFase" width="760" height="190" style="margin-top:4px;height:190px"></canvas>
+    <div class="row" style="margin-top:8px">
+      <select id="fdSuav"><option value="0.3333">Suavizado 1/3 oct</option><option value="0.1667" selected>Suavizado 1/6 oct</option><option value="0.0833">Suavizado 1/12 oct</option><option value="0.0417">Suavizado 1/24 oct</option></select>
+      <select id="fdProm"><option value="4">4 promedios</option><option value="8">8 promedios</option><option value="16" selected>16 promedios</option><option value="32">32 promedios</option><option value="0">Promedio continuo</option></select>
+    </div>
+    <div class="row" style="margin-top:8px"><button id="fdGuardar">Guardar traza</button><button id="fdBorrar" class="sec">Borrar trazas</button></div>
+    <div id="fdTrazas" style="display:flex;flex-direction:column;gap:4px;margin-top:8px;font-size:13px"></div>
+  </div>
+  <div class="card">
+    <b>Cómo alinear subs y tops</b>
+    <div class="hint" style="font-size:13px;line-height:1.5">1. Solo <b>tops</b> sonando → <b>Medir</b> → <b>Guardar traza</b> "Tops".<br>
+    2. Solo <b>subs</b> → <b>Reiniciar promedio</b> → <b>Guardar traza</b> "Subs".<br>
+    3. En la zona de cruce (≈80–120 Hz) las dos fases deben ir <b>juntas</b>. Si no, ajusta el delay de los subs (o de los tops) en el procesador hasta que las líneas de fase se encimen; si van a 180° una de otra, invierte la polaridad.<br>
+    4. Con todo sonando, la suma en el cruce debe subir (≈ +6 dB), no hundirse.</div>
   </div>
 </section>
 <main id="panelConsola">
@@ -193,6 +230,7 @@ if (window.NativeNet){
 </script>
 <script src="ucnet.bundle.js"></script>
 <script src="escuchar.js"></script>
+<script src="medir.js"></script>
 <script>
 (function(){ const f=window.__f26onTcp; let rx=0;
   window.__f26onTcp=(id,ev,p)=>{ if(ev==='data'){ rx+=Math.round(p.length*3/4); if(rx<200000) dlog(`TCP #${id} recibí ${Math.round(p.length*3/4)} bytes (total ${rx})`); } else dlog(`TCP #${id} ${ev}${p?': '+p:''}`); return f(id,ev,p); };
@@ -526,10 +564,10 @@ function compararRegs(A, B){
 
 // ---------- Pestañas y puente para Escuchar ----------
 window.F26 = { canales: () => state.channels.map(c => ({ ...c, hz: eqHz, db: eqDb, hpfHz: c.hpf > 0.001 ? hpfHz(c.hpf) : 0 })) };
-function tab(n){ $('tabConsola').classList.toggle('on', n==='c'); $('tabEscuchar').classList.toggle('on', n==='e');
-  $('panelConsola').hidden = n!=='c'; $('panelEscuchar').hidden = n!=='e'; }
-$('tabConsola').onclick = () => tab('c'); $('tabEscuchar').onclick = () => tab('e');
-F26Escuchar.init();
+function tab(n){ $('tabConsola').classList.toggle('on', n==='c'); $('tabEscuchar').classList.toggle('on', n==='e'); $('tabFase').classList.toggle('on', n==='f');
+  $('panelConsola').hidden = n!=='c'; $('panelEscuchar').hidden = n!=='e'; $('panelFase').hidden = n!=='f'; }
+$('tabConsola').onclick = () => tab('c'); $('tabEscuchar').onclick = () => tab('e'); $('tabFase').onclick = () => tab('f');
+F26Escuchar.init(); F26Fase.init();
 
 // ---------- Inicio ----------
 try { $('ip').value = localStorage.getItem('f26c_ip') || ''; } catch(e){}

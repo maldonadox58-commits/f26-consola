@@ -274,15 +274,16 @@
 
   // ---------- Controles ----------
   function iniciar() {
-    if (!NA) { setEstado('Abre la APK para escuchar', true); return; }
-    if (!NA.hasPermission()) { NA.requestPermission(); setEstado('Pidiendo permiso…'); return; }
+    if (!NA) { setEstado('Abre la APK para escuchar', true); return false; }
+    if (!NA.hasPermission()) { NA.requestPermission(); setEstado('Pidiendo permiso…'); return false; }
     let devs = []; try { devs = JSON.parse(NA.devices()); } catch (e) {}
     const sel = $('esEntrada'); const val = sel.value;
     sel.innerHTML = '<option value="-1">Automático (USB si hay)</option>' + devs.map(d => `<option value="${d.id}">${d.name}${d.usb ? ' (USB)' : ''}</option>`).join('');
     if ([...sel.options].some(o => o.value === val)) sel.value = val;
     const err = NA.start(parseInt(sel.value || '-1'), 48000, 2);
-    if (err) { const e2 = NA.start(parseInt(sel.value || '-1'), 48000, 1); if (e2) { setEstado(e2, true); return; } }
+    if (err) { const e2 = NA.start(parseInt(sel.value || '-1'), 48000, 1); if (e2) { setEstado(e2, true); return false; } }
     activo = true; reset(); setEstado('escuchando'); $('esBtn').textContent = 'Parar';
+    return true;
   }
   function parar() { if (NA) NA.stop(); activo = false; setEstado('detenido'); $('esBtn').textContent = 'Escuchar'; }
   function reset() { bandsPeak.fill(-100); bandsSlow.fill(-100); longSum = new Float64Array(ISO.length); longCount = 0; longRms = 0; lufsI = []; fbCand.clear(); alertas = []; }
@@ -297,6 +298,6 @@
       $('esModo').onchange = () => { $('esDiag').innerHTML = '<div class="hint">' + ($('esModo').value === 'rosa' ? 'Pon ruido rosa por el sistema, toca <b>Reiniciar</b>, espera 10–20 s y toca <b>Analizar</b>.' : 'Deja escuchar la mezcla 10–20 s y toca <b>Analizar</b>.') + '</div>'; };
       requestAnimationFrame(dibujar);
     },
-    parar,
+    parar, iniciar, capturando: () => activo,
   };
 })();
