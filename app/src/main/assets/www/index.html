@@ -426,16 +426,48 @@ function listar(){
     d.onclick = () => { abierto = abierto === r.id ? null : r.id; listar(); };
     if (abierto === r.id){
       const pre = document.createElement('pre'); pre.textContent = resumenTexto(r); d.appendChild(pre);
-      const b1 = document.createElement('button'); b1.className='mini'; b1.textContent='Compartir resumen';
-      b1.onclick = e => { e.stopPropagation(); NATIVE ? NativeNet.share('Registro F-26 Consola', resumenTexto(r)) : navigator.clipboard?.writeText(resumenTexto(r)).then(()=>toast('Copiado')); };
+      const b1 = document.createElement('button'); b1.className='mini'; b1.textContent='Compartir texto';
+      b1.onclick = e => { e.stopPropagation(); const txt = d._cmp || resumenTexto(r); NATIVE ? NativeNet.share('Registro F-26 Consola', txt) : navigator.clipboard?.writeText(txt).then(()=>toast('Copiado')); };
       const b2 = document.createElement('button'); b2.className='mini sec'; b2.textContent='Borrar';
       b2.onclick = e => { e.stopPropagation(); if (confirm('¿Borrar este registro?')){ escribir(leer().filter(x=>x.id!==r.id)); abierto=null; listar(); } };
       if (r.uri && NATIVE && NativeNet.shareUri){ const b3=document.createElement('button'); b3.className='mini'; b3.textContent='Enviar archivo .zip';
         b3.onclick = e => { e.stopPropagation(); NativeNet.shareUri(r.uri, 'Registro F-26 Consola'); }; d.appendChild(b3); }
+      const lista = leer(), idx = lista.findIndex(x => x.id === r.id);
+      if (idx >= 0 && idx < lista.length - 1){ const b4=document.createElement('button'); b4.className='mini sec'; b4.textContent='Comparar con el anterior';
+        b4.onclick = e => { e.stopPropagation(); const t = compararRegs(lista[idx+1], r); d.querySelector('pre').textContent = t; d._cmp = t; }; d.appendChild(b4); }
+      if (/^conectado/.test(state.status)){ const b5=document.createElement('button'); b5.className='mini sec'; b5.textContent='Comparar con la consola ahora';
+        b5.onclick = e => { e.stopPropagation(); const t = compararRegs(r, snapActual()); d.querySelector('pre').textContent = t; d._cmp = t; }; d.appendChild(b5); }
       d.appendChild(b1); d.appendChild(b2);
     }
     el.appendChild(d);
   }
+}
+
+// ---------- Comparar registros ----------
+function snapActual(){ return { fecha: new Date().toISOString(), nota: 'Consola ahora', canales: state.channels.map(({meter,...c})=>JSON.parse(JSON.stringify(c))), main: { volume: state.main.volume, mute: state.main.mute } }; }
+function compararRegs(A, B){
+  const out = [], nb = ['Low','L-Mid','H-Mid','High'];
+  const add = (c, t) => out.push(`CH ${String(c.n).padStart(2)} ${String(c.name).slice(0,10).padEnd(10)} ${t}`);
+  B.canales.forEach((b, i) => { const a = A.canales[i]; if (!a) return;
+    if (a.name !== b.name) add(b, `nombre: ${a.name} → ${b.name}`);
+    const fa = faderToDb(a.volume), fb = faderToDb(b.volume);
+    if (Math.abs((isFinite(fa)?fa:-99) - (isFinite(fb)?fb:-99)) >= 0.2) add(b, `fader: ${fmtDb(fa)} → ${fmtDb(fb)} dB`);
+    if (!!a.mute !== !!b.mute) add(b, b.mute ? 'MUTE activado' : 'MUTE quitado');
+    if (a.gain != null && b.gain != null && Math.abs(gainDb(a.gain) - gainDb(b.gain)) >= 0.2) add(b, `ganancia: ${sgn(gainDb(a.gain))} → ${sgn(gainDb(b.gain))} dB`);
+    if (!!a.phantom !== !!b.phantom) add(b, b.phantom ? '48V encendido' : '48V apagado');
+    const ha = a.hpf > 0.001 ? hpfHz(a.hpf) : 0, hb = b.hpf > 0.001 ? hpfHz(b.hpf) : 0;
+    if (Math.abs(ha - hb) > Math.max(2, ha*0.02)) add(b, `HPF: ${ha?fmtHz(ha):'apagado'} → ${hb?fmtHz(hb):'apagado'}`);
+    if (a.eqOn !== undefined && !!a.eqOn !== !!b.eqOn) add(b, b.eqOn ? 'EQ encendido' : 'EQ apagado');
+    (b.bands||[]).forEach((bb, k) => { const ab = (a.bands||[])[k]; if (!ab || ab.f == null || bb.f == null) return;
+      if (Math.abs(eqHz(ab.f) - eqHz(bb.f)) > eqHz(ab.f)*0.02) add(b, `EQ ${nb[k]} frec.: ${fmtHz(eqHz(ab.f))} → ${fmtHz(eqHz(bb.f))}`);
+      if (Math.abs(eqDb(ab.g) - eqDb(bb.g)) >= 0.2) add(b, `EQ ${nb[k]} ganancia: ${sgn(eqDb(ab.g))} → ${sgn(eqDb(bb.g))} dB`);
+      if (!!ab.on !== !!bb.on) add(b, `EQ ${nb[k]} ${bb.on?'encendida':'apagada'}`); });
+    if (a.comp !== undefined && !!a.comp !== !!b.comp) add(b, b.comp ? 'compresor encendido' : 'compresor apagado');
+    if (a.lim !== undefined && !!a.lim !== !!b.lim) add(b, b.lim ? 'limitador encendido' : 'limitador apagado');
+  });
+  const ma = faderToDb(A.main.volume), mb = faderToDb(B.main.volume);
+  if (Math.abs((isFinite(ma)?ma:-99) - (isFinite(mb)?mb:-99)) >= 0.2) out.push(`MAIN fader: ${fmtDb(ma)} → ${fmtDb(mb)} dB`);
+  return `Comparación\nDe: ${A.nota||'Registro'} · ${fechaBonita(A.fecha)}\nA:  ${B.nota||'Registro'} · ${fechaBonita(B.fecha)}\n\n` + (out.length ? out.length + ' cambios:\n' + out.join('\n') : 'Sin cambios.');
 }
 
 // ---------- Inicio ----------
