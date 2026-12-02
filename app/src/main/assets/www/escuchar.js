@@ -350,8 +350,9 @@
     const sel = $('esEntrada'); const val = sel.value;
     sel.innerHTML = '<option value="-1">Automático (USB si hay)</option>' + devs.map(d => `<option value="${d.id}">${d.name}${d.usb ? ' (USB)' : ''}</option>`).join('');
     if ([...sel.options].some(o => o.value === val)) sel.value = val;
-    const err = NA.start(parseInt(sel.value || '-1'), 48000, 2);
-    if (err) { const e2 = NA.start(parseInt(sel.value || '-1'), 48000, 1); if (e2) { setEstado(e2, true); return false; } }
+    const dev = NA.desktop ? (sel.value || '-1') : parseInt(sel.value || '-1');
+    const err = NA.start(dev, 48000, 2);
+    if (err) { const e2 = NA.start(dev, 48000, 1); if (e2) { setEstado(e2, true); return false; } }
     activo = true; reset(); setEstado('escuchando'); $('esBtn').textContent = 'Parar';
     return true;
   }

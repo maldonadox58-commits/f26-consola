@@ -47,3 +47,36 @@ jobs:
           body: "Compilación #${{ github.run_number }}. Descarga F26-Consola.apk e instálala."
           files: F26-Consola.apk
           make_latest: true
+
+  windows:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Copiar la pantalla de la app
+        shell: bash
+        run: rm -rf desktop/www && cp -r app/src/main/assets/www desktop/www
+
+      - name: Compilar el .exe
+        working-directory: desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          npm install
+          npm run dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: F26-Consola-PC
+          path: desktop/dist/F26-Consola-PC.exe
+
+      - name: Publicar en Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk
+          files: desktop/dist/F26-Consola-PC.exe

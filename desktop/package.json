@@ -1,0 +1,24 @@
+{
+  "name": "f26-consola-pc",
+  "version": "0.1.0",
+  "description": "F-26 Consola para Windows - StudioLive 16R",
+  "main": "main.js",
+  "author": "Pedro Maldonado",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win portable --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.f26.consola.pc",
+    "productName": "F-26 Consola",
+    "artifactName": "F26-Consola-PC.exe",
+    "directories": { "output": "dist" },
+    "files": ["main.js", "preload.js", "icon.ico", "www/**/*"],
+    "win": { "target": "portable", "icon": "icon.ico" }
+  }
+}
