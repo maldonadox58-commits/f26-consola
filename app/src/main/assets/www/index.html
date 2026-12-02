@@ -9,6 +9,7 @@
     --bg:#0d0f12; --panel:#15181d; --line:#232831; --txt:#e6e9ee; --dim:#7d8694;
     --acc:#f2a516; --ok:#3ccf7a; --warn:#f2c94c; --bad:#ef4b4b; --mute:#c0392b;
   }
+  [hidden]{display:none!important}
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   html,body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.3 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
   header{background:#0d0f12f0;border-bottom:1px solid var(--line);padding:10px 12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -80,6 +81,25 @@
   table.eq td:first-child,table.eq th:first-child{text-align:left}
   table.eq tr.off td{color:#555}
   canvas.eqc{width:100%;height:170px;background:#07080a;border-radius:10px;display:block}
+  .tabs{display:flex;gap:6px;padding:10px 12px 0}
+  .tabs button{width:auto;margin:0;flex:1;background:#1b1f25;color:var(--dim)}
+  .tabs button.on{background:var(--acc);color:#111}
+  #panelEscuchar{padding:12px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .row select{flex:1;min-width:0;padding:9px;border-radius:8px;border:1px solid var(--line);background:#0b0d10;color:var(--txt);font-size:14px}
+  .row button{width:auto;margin:0}
+  canvas.rta{width:100%;height:240px;background:#07080a;border-radius:10px;display:block;margin-top:10px}
+  .meters4{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:10px}
+  .meters4 div{background:#0b0d10;border:1px solid var(--line);border-radius:8px;padding:6px;text-align:center}
+  .meters4 b{display:block;font-size:18px;font-variant-numeric:tabular-nums}
+  .meters4 span{font-size:10px;color:var(--dim)}
+  .fb{background:#3a1010;border:1px solid #7a2020;color:#ffd0d0;border-radius:10px;padding:10px;margin-top:10px;font-size:13px}
+  .fb div{margin-top:4px}
+  .zona{border-left:4px solid var(--warn);background:#0b0d10;border-radius:8px;padding:8px 10px;margin-top:8px;font-size:13px}
+  .zona.alto{border-color:#ef8b4b}.zona.bajo{border-color:#4b9bef}.zona.ok{border-color:var(--ok)}
+  .zona span{color:var(--dim);font-size:12px}
+  .zona .sug{color:#ffd58a;margin-top:4px}
   .nonative{background:#3a2a0a;color:#ffd58a;font-size:12px;padding:8px 12px}
   @media (max-width:820px){ main{flex-direction:column} aside{width:100%;flex-basis:auto} }
 </style>
@@ -97,7 +117,32 @@
   </div>
   <span class="ro">🔒 Solo lectura: no cambia nada en la consola</span>
 </header>
-<main>
+<div class="tabs"><button id="tabConsola" class="on">Consola</button><button id="tabEscuchar">Escuchar</button></div>
+<section id="panelEscuchar" hidden>
+  <div class="card">
+    <div class="row"><b style="font-size:15px">Escuchar la mezcla</b><span id="esEstado" class="pill">detenido</span></div>
+    <div class="hint" id="esDev" style="margin-top:4px">Conecta la UMC202HD con el dbx RTA-M en la entrada 1, o usa el micrófono del teléfono.</div>
+    <div class="row" style="margin-top:8px">
+      <select id="esEntrada"><option value="-1">Automático (USB si hay)</option></select>
+      <select id="esCanal" style="flex:0 0 120px"><option value="0">Entrada 1</option><option value="1">Entrada 2</option></select>
+    </div>
+    <div class="row" style="margin-top:8px"><button id="esBtn">Escuchar</button><button id="esReset" class="sec">Reiniciar</button></div>
+    <canvas class="rta" id="esRta" width="760" height="240"></canvas>
+    <div class="hint">Barras: nivel actual por tercio de octava (como el GEQ de 31 bandas). Línea naranja: promedio. Rayita blanca: pico.</div>
+    <div class="meters4">
+      <div><b id="esLufsM">—</b><span>LUFS momentáneo</span></div>
+      <div><b id="esLufsS">—</b><span>LUFS corto (3 s)</span></div>
+      <div><b id="esLufsI">—</b><span>LUFS integrado</span></div>
+      <div><b id="esPico">—</b><span>RMS dBFS</span></div>
+    </div>
+    <div class="fb" id="esFb" hidden></div>
+  </div>
+  <div class="card">
+    <div class="row"><b style="font-size:15px">Diagnóstico de la mezcla</b><button id="esAnalizar" style="margin-left:auto">Analizar mezcla</button></div>
+    <div id="esDiag"><div class="hint">Toca <b>Escuchar</b> con la banda tocando, espera 10–20 s y luego <b>Analizar mezcla</b>. Las sugerencias cruzan lo que se oye con los nombres, medidores y EQ de la consola.</div></div>
+  </div>
+</section>
+<main id="panelConsola">
   <div class="strips" id="strips"></div>
   <aside>
     <h3>Registro de canales</h3>
@@ -140,6 +185,7 @@ if (window.NativeNet){
 }
 </script>
 <script src="ucnet.bundle.js"></script>
+<script src="escuchar.js"></script>
 <script>
 (function(){ const f=window.__f26onTcp; let rx=0;
   window.__f26onTcp=(id,ev,p)=>{ if(ev==='data'){ rx+=Math.round(p.length*3/4); if(rx<200000) dlog(`TCP #${id} recibí ${Math.round(p.length*3/4)} bytes (total ${rx})`); } else dlog(`TCP #${id} ${ev}${p?': '+p:''}`); return f(id,ev,p); };
@@ -469,6 +515,13 @@ function compararRegs(A, B){
   if (Math.abs((isFinite(ma)?ma:-99) - (isFinite(mb)?mb:-99)) >= 0.2) out.push(`MAIN fader: ${fmtDb(ma)} → ${fmtDb(mb)} dB`);
   return `Comparación\nDe: ${A.nota||'Registro'} · ${fechaBonita(A.fecha)}\nA:  ${B.nota||'Registro'} · ${fechaBonita(B.fecha)}\n\n` + (out.length ? out.length + ' cambios:\n' + out.join('\n') : 'Sin cambios.');
 }
+
+// ---------- Pestañas y puente para Escuchar ----------
+window.F26 = { canales: () => state.channels.map(c => ({ ...c, hz: eqHz, db: eqDb, hpfHz: c.hpf > 0.001 ? hpfHz(c.hpf) : 0 })) };
+function tab(n){ $('tabConsola').classList.toggle('on', n==='c'); $('tabEscuchar').classList.toggle('on', n==='e');
+  $('panelConsola').hidden = n!=='c'; $('panelEscuchar').hidden = n!=='e'; }
+$('tabConsola').onclick = () => tab('c'); $('tabEscuchar').onclick = () => tab('e');
+F26Escuchar.init();
 
 // ---------- Inicio ----------
 try { $('ip').value = localStorage.getItem('f26c_ip') || ''; } catch(e){}

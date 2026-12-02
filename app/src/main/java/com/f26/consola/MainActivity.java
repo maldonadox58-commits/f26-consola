@@ -14,6 +14,7 @@ import android.webkit.WebViewClient;
 public class MainActivity extends Activity {
     private WebView web;
     private NetBridge bridge;
+    private AudioBridge audio;
     private WifiManager.MulticastLock lock;
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
@@ -45,8 +46,17 @@ public class MainActivity extends Activity {
 
         bridge = new NetBridge(this, web);
         web.addJavascriptInterface(bridge, "NativeNet");
+        audio = new AudioBridge(this, web);
+        web.addJavascriptInterface(audio, "NativeAudio");
         setContentView(web);
         web.loadUrl("file:///android_asset/www/index.html");
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        boolean ok = grantResults.length > 0 && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        if (web != null) web.evaluateJavascript("window.__f26onPermiso&&window.__f26onPermiso(" + ok + ")", null);
     }
 
     @Override
@@ -58,6 +68,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (bridge != null) bridge.closeAll();
+        if (audio != null) audio.stop();
         if (lock != null && lock.isHeld()) lock.release();
         super.onDestroy();
     }

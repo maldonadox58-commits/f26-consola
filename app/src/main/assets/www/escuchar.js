@@ -1,0 +1,264 @@
+// F-26 Consola — Escuchar: RTA 1/3 octava, LUFS, feedback y sugerencias de mezcla
+(function () {
+  const $ = id => document.getElementById(id);
+  const NA = window.NativeAudio;
+
+  // ---------- FFT radix-2 ----------
+  const N = 8192;
+  const win = new Float32Array(N);
+  for (let i = 0; i < N; i++) win[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (N - 1)); // Hann
+  const WSUM = win.reduce((a, b) => a + b, 0);
+  function fft(re, im) {
+    const n = re.length;
+    for (let i = 1, j = 0; i < n; i++) {
+      let bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit;
+      if (i < j) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; }
+    }
+    for (let len = 2; len <= n; len <<= 1) {
+      const ang = -2 * Math.PI / len, wr = Math.cos(ang), wi = Math.sin(ang);
+      for (let i = 0; i < n; i += len) {
+        let cr = 1, ci = 0;
+        for (let k = 0; k < len / 2; k++) {
+          const a = i + k, b = a + len / 2;
+          const xr = re[b] * cr - im[b] * ci, xi = re[b] * ci + im[b] * cr;
+          re[b] = re[a] - xr; im[b] = im[a] - xi; re[a] += xr; im[a] += xi;
+          const t = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = t;
+        }
+      }
+    }
+  }
+
+  // ---------- Bandas de 1/3 de octava (ISO, como el GEQ de 31 bandas) ----------
+  const ISO = [20,25,31.5,40,50,63,80,100,125,160,200,250,315,400,500,630,800,1000,1250,1600,2000,2500,3150,4000,5000,6300,8000,10000,12500,16000,20000];
+  const fmtF = f => f >= 1000 ? (f / 1000).toString().replace(/\.0$/, '') + 'k' : String(f);
+  const fmtHz = f => f >= 1000 ? (f / 1000).toFixed(f >= 10000 ? 1 : 2).replace(/\.?0+$/, '') + ' kHz' : Math.round(f) + ' Hz';
+  const nearestISO = f => ISO.reduce((a, b) => Math.abs(Math.log(b / f)) < Math.abs(Math.log(a / f)) ? b : a);
+
+  // ---------- Estado ----------
+  let sr = 48000, nch = 1, canal = 0;             // canal analizado (0 = entrada 1, 1 = entrada 2)
+  const ring = new Float32Array(N); let wpos = 0, filled = 0;
+  let bandsFast = new Float32Array(ISO.length).fill(-100);
+  let bandsSlow = new Float32Array(ISO.length).fill(-100);
+  let bandsPeak = new Float32Array(ISO.length).fill(-100);
+  let longSum = new Float64Array(ISO.length), longCount = 0;  // promedio largo para el diagnóstico
+  let activo = false, ultimoAnalisis = 0, nivelRMS = -100;
+  // LUFS (filtro K aproximado: shelf +4 dB @1.5 kHz + HPF 38 Hz), por bloques de 100 ms
+  let kState = null, blk = [], lufsM = -70, lufsS = -70, lufsI = [];
+  // feedback
+  const fbCand = new Map(); let alertas = [];
+
+  // ---------- Filtros K ----------
+  function biquad(b0, b1, b2, a1, a2) { return { b0, b1, b2, a1, a2, x1: 0, x2: 0, y1: 0, y2: 0 }; }
+  function procBq(f, x) { const y = f.b0 * x + f.b1 * f.x1 + f.b2 * f.x2 - f.a1 * f.y1 - f.a2 * f.y2; f.x2 = f.x1; f.x1 = x; f.y2 = f.y1; f.y1 = y; return y; }
+  function makeK(fs) {
+    // Coeficientes de ITU-R BS.1770 recalculados para fs
+    let f0 = 1681.974450955533, G = 3.999843853973347, Q = 0.7071752369554196;
+    let K = Math.tan(Math.PI * f0 / fs), Vh = Math.pow(10, G / 20), Vb = Math.pow(Vh, 0.4996667741545416);
+    let a0 = 1 + K / Q + K * K;
+    const s1 = biquad((Vh + Vb * K / Q + K * K) / a0, 2 * (K * K - Vh) / a0, (Vh - Vb * K / Q + K * K) / a0, 2 * (K * K - 1) / a0, (1 - K / Q + K * K) / a0);
+    f0 = 38.13547087602444; Q = 0.5003270373238773; K = Math.tan(Math.PI * f0 / fs);
+    a0 = 1 + K / Q + K * K;
+    const s2 = biquad(1, -2, 1, 2 * (K * K - 1) / a0, (1 - K / Q + K * K) / a0);
+    return [s1, s2];
+  }
+
+  // ---------- Entrada de audio desde Java ----------
+  window.__f26onAudioInfo = (nombre, ch, rate) => {
+    if (!ch) { setEstado('Error: ' + nombre, true); return; }
+    nch = ch; sr = rate; kState = makeK(sr);
+    $('esDev').textContent = `${nombre} · ${ch === 2 ? 'estéreo' : 'mono'} · ${rate / 1000} kHz`;
+    $('esCanal').disabled = ch < 2;
+  };
+  window.__f26onPermiso = ok => { if (ok) iniciar(); else setEstado('Sin permiso de micrófono', true); };
+
+  window.__f26onAudio = (b64, ch, rate) => {
+    if (!activo) return;
+    const bin = atob(b64), n = bin.length >> 1;
+    const frames = n / ch;
+    let sumSq = 0, sumK = 0;
+    for (let i = 0; i < frames; i++) {
+      const idx = (i * ch + Math.min(canal, ch - 1)) * 2;
+      let v = (bin.charCodeAt(idx) | (bin.charCodeAt(idx + 1) << 8)); if (v >= 32768) v -= 65536;
+      const x = v / 32768;
+      ring[wpos] = x; wpos = (wpos + 1) % N; if (filled < N) filled++;
+      sumSq += x * x;
+      if (kState) { const y = procBq(kState[1], procBq(kState[0], x)); sumK += y * y; }
+    }
+    nivelRMS = 10 * Math.log10(sumSq / frames + 1e-12);
+    // LUFS: bloques de ~100 ms
+    blk.push(sumK / frames);
+    const porSeg = sr / frames;
+    if (blk.length > Math.round(porSeg * 3)) blk.shift();
+    const msN = Math.max(1, Math.round(porSeg * 0.4));
+    const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
+    lufsM = -0.691 + 10 * Math.log10(mean(blk.slice(-msN)) + 1e-12);
+    lufsS = -0.691 + 10 * Math.log10(mean(blk) + 1e-12);
+    if (lufsM > -70) { lufsI.push(Math.pow(10, (lufsM + 0.691) / 10)); if (lufsI.length > 20000) lufsI.shift(); }
+    analizar();
+  };
+
+  function analizar() {
+    if (filled < N) return;
+    const re = new Float32Array(N), im = new Float32Array(N);
+    for (let i = 0; i < N; i++) re[i] = ring[(wpos + i) % N] * win[i];
+    fft(re, im);
+    const half = N / 2, df = sr / N;
+    const mag = new Float32Array(half);
+    for (let k = 1; k < half; k++) mag[k] = (re[k] * re[k] + im[k] * im[k]) / (WSUM * WSUM) * 4;
+    // Bandas 1/3 oct
+    for (let b = 0; b < ISO.length; b++) {
+      const lo = ISO[b] / Math.pow(2, 1 / 6), hi = ISO[b] * Math.pow(2, 1 / 6);
+      let s = 0; for (let k = Math.max(1, Math.floor(lo / df)); k <= Math.min(half - 1, Math.ceil(hi / df)); k++) s += mag[k];
+      const db = 10 * Math.log10(s + 1e-12);
+      bandsFast[b] = db;
+      bandsSlow[b] = bandsSlow[b] < -99 ? db : bandsSlow[b] * 0.9 + db * 0.1;
+      bandsPeak[b] = Math.max(db, bandsPeak[b] - 0.15);
+      if (db > -80) { longSum[b] += Math.pow(10, db / 10); }
+    }
+    if (nivelRMS > -60) longCount++;
+    detectarFeedback(mag, df);
+  }
+
+  // ---------- Feedback: pico estrecho y sostenido ----------
+  function detectarFeedback(mag, df) {
+    const now = performance.now();
+    const db = k => 10 * Math.log10(mag[k] + 1e-14);
+    const vistos = new Set();
+    for (let k = Math.ceil(80 / df); k < Math.min(mag.length - 8, 12000 / df); k++) {
+      const v = db(k);
+      if (v < -50) continue;
+      if (!(mag[k] > mag[k - 1] && mag[k] >= mag[k + 1])) continue;
+      // fondo local: mediana de ±1/3 de octava, sin el pico
+      const lo = Math.max(1, Math.floor(k / 1.26)), hi = Math.min(mag.length - 1, Math.ceil(k * 1.26));
+      const vals = []; for (let j = lo; j <= hi; j++) if (Math.abs(j - k) > 2) vals.push(mag[j]);
+      vals.sort((a, b) => a - b);
+      const fondo = 10 * Math.log10(vals[vals.length >> 1] + 1e-14);
+      if (v - fondo < 18) continue;
+      const f = k * df, key = Math.round(Math.log2(f) * 24); // agrupa a 1/24 oct
+      vistos.add(key);
+      const c = fbCand.get(key) || { f, f0: f, desde: now, max: v, prom: v - fondo };
+      if (Math.abs(Math.log2(f / c.f0)) > 1 / 48) { c.f0 = f; c.desde = now; }   // si la frecuencia se mueve, no es feedback
+      c.f = f; c.max = Math.max(c.max, v); c.prom = c.prom * 0.7 + (v - fondo) * 0.3; c.ult = now;
+      fbCand.set(key, c);
+    }
+    for (const [key, c] of fbCand) if (!vistos.has(key) && now - c.ult > 150) fbCand.delete(key);
+    alertas = [...fbCand.values()].filter(c => now - c.desde > 1500 && c.prom > 20).sort((a, b) => b.prom - a.prom).slice(0, 3);
+  }
+
+  // ---------- Pantalla ----------
+  function setEstado(t, err) { const e = $('esEstado'); e.textContent = t; e.className = 'pill ' + (err ? 'err' : activo ? 'ok' : ''); }
+  function dibujar() {
+    if (!$('panelEscuchar').hidden) {
+      const cv = $('esRta'), x = cv.getContext('2d'), W = cv.width, H = cv.height;
+      x.clearRect(0, 0, W, H);
+      const top = -10, rango = 70, y = d => (top - d) / rango * (H - 22);
+      x.font = '11px system-ui'; x.fillStyle = '#5d6672'; x.strokeStyle = '#1d2229';
+      for (let d = top; d >= top - rango; d -= 10) { x.beginPath(); x.moveTo(0, y(d)); x.lineTo(W, y(d)); x.stroke(); x.fillText(d, 2, y(d) - 2); }
+      const bw = W / ISO.length;
+      for (let b = 0; b < ISO.length; b++) {
+        const v = Math.max(top - rango, bandsFast[b]);
+        const h = Math.max(0, (H - 22) - y(v));
+        const g = x.createLinearGradient(0, H - 22, 0, 0); g.addColorStop(0, '#2b7a4b'); g.addColorStop(.7, '#3ccf7a'); g.addColorStop(1, '#f2c94c');
+        x.fillStyle = g; x.fillRect(b * bw + 1, y(v), bw - 2, h);
+        x.fillStyle = '#fff'; x.fillRect(b * bw + 1, y(Math.max(top - rango, bandsPeak[b])) - 1, bw - 2, 2);
+        if (b % 3 === 0) { x.fillStyle = '#7d8694'; x.fillText(fmtF(ISO[b]), b * bw + 1, H - 6); }
+      }
+      // promedio lento
+      x.beginPath(); x.strokeStyle = '#f2a516'; x.lineWidth = 2;
+      for (let b = 0; b < ISO.length; b++) { const px = b * bw + bw / 2, py = y(Math.max(top - rango, bandsSlow[b])); b ? x.lineTo(px, py) : x.moveTo(px, py); }
+      x.stroke(); x.lineWidth = 1;
+      // marcar feedback
+      for (const a of alertas) { const b = ISO.indexOf(nearestISO(a.f)); x.fillStyle = '#ef4b4b'; x.fillRect(b * bw + 1, 0, bw - 2, 6); }
+      // números
+      const li = lufsI.length ? -0.691 + 10 * Math.log10(lufsI.reduce((p, q) => p + q, 0) / lufsI.length) : -70;
+      $('esLufsM').textContent = lufsM > -69 ? lufsM.toFixed(1) : '—';
+      $('esLufsS').textContent = lufsS > -69 ? lufsS.toFixed(1) : '—';
+      $('esLufsI').textContent = li > -69 ? li.toFixed(1) : '—';
+      $('esPico').textContent = nivelRMS > -90 ? nivelRMS.toFixed(1) : '—';
+      const fb = $('esFb');
+      if (alertas.length) {
+        fb.hidden = false;
+        fb.innerHTML = '<b>⚠ Posible feedback</b>' + alertas.map(a =>
+          `<div>${fmtHz(a.f)} · ${a.prom.toFixed(0)} dB sobre el fondo → corta en el GEQ la banda <b>${fmtF(nearestISO(a.f))}</b></div>`).join('');
+      } else fb.hidden = true;
+    }
+    requestAnimationFrame(dibujar);
+  }
+
+  // ---------- Diagnóstico de la mezcla ----------
+  const ZONAS = [
+    { n: 'Sub / graves', pref: /baj|bass|bomb|kick/i, lo: 31.5, hi: 80, msgAlto: 'Sobran graves: retumba y tapa la mezcla.', msgBajo: 'Faltan graves: la mezcla suena flaca.' },
+    { n: 'Barro (embarrado)', pref: /baj|piano|tecl|trob|tromb|conga|quint|tumb|duo|sax/i, lo: 160, hi: 400, msgAlto: 'Zona embarrada: suena opaco y se pierde claridad.', msgBajo: 'Poco cuerpo en medios bajos.' },
+    { n: 'Medios nasales', pref: /tromp|trump|trob|tromb|sax|cant|voz|coro|piano/i, lo: 500, hi: 1250, msgAlto: 'Medios nasales o "de caja".', msgBajo: 'Medios hundidos: voces y metales lejos.' },
+    { n: 'Presencia / dureza', pref: /tromp|trump|sax|trob|tromb|cant|voz|coro|domingo|g[uü]ir/i, lo: 2000, hi: 4000, msgAlto: 'Dureza: cansa el oído y los metales chillan.', msgBajo: 'Falta presencia: voces poco claras.' },
+    { n: 'Brillo', pref: /g[uü]ir|cant|voz|coro|domingo|tromp|trump|percu|timb|bong/i, lo: 6300, hi: 12500, msgAlto: 'Demasiado brillo o siseo.', msgBajo: 'Falta brillo: la mezcla suena apagada.' },
+  ];
+  // Rango útil de cada instrumento según el nombre del canal
+  const INST = [
+    [/baj|bass/i, 40, 400], [/bomb|kick/i, 40, 200], [/piano|tecl|key/i, 80, 5000],
+    [/tromp|trump|trp/i, 160, 8000], [/sax/i, 120, 6000], [/trob|tromb/i, 80, 3000],
+    [/g[uü]ir/i, 2000, 12000], [/conga|quint|tumb|duo|mano|bong|timb|percu/i, 100, 5000],
+    [/cant|voz|vocal|coro|domingo/i, 120, 8000], [/m[uú]sic|pista|track/i, 30, 16000],
+  ];
+  const rangoDe = nombre => { for (const [re, lo, hi] of INST) if (re.test(nombre)) return [lo, hi]; return [100, 8000]; };
+
+  function diagnosticar() {
+    if (longCount < 40) { $('esDiag').innerHTML = '<div class="hint">Deja escuchando la mezcla al menos 10 segundos con la banda tocando y vuelve a tocar <b>Analizar mezcla</b>.</div>'; return; }
+    const prom = Array.from(longSum, s => 10 * Math.log10(s / longCount + 1e-14));
+    // Curva objetivo: caída suave de −1.5 dB por octava desde 1 kHz (tipo mezcla en vivo)
+    const ref = b => -1.5 * Math.log2(ISO[b] / 1000);
+    const idx = ISO.map((f, b) => b).filter(b => ISO[b] >= 31.5 && ISO[b] <= 12500);
+    const off = idx.reduce((s, b) => s + (prom[b] - ref(b)), 0) / idx.length;
+    const dev = b => prom[b] - ref(b) - off;
+    const C = window.F26 && window.F26.canales ? window.F26.canales() : [];
+    let html = '', hall = 0;
+    for (const z of ZONAS) {
+      const bs = idx.filter(b => ISO[b] >= z.lo && ISO[b] <= z.hi);
+      const d = bs.reduce((s, b) => s + dev(b), 0) / bs.length;
+      if (Math.abs(d) < 3) continue;
+      hall++;
+      const peor = bs.reduce((a, b) => (d > 0 ? dev(b) > dev(a) : dev(b) < dev(a)) ? b : a);
+      const fz = ISO[peor];
+      let sug = '';
+      if (d > 0 && C.length) {
+        // canales que suenan ahora, cuyo rango cubre la zona y que no tienen corte ya cerca de esa frecuencia
+        const cand = C.filter(c => !c.mute && c.meter > -45).filter(c => { const [lo, hi] = rangoDe(c.name); return fz >= lo && fz <= hi && !/m[uú]sic|pista/i.test(c.name); })
+          .map(c => { const corte = (c.eqOn ? c.bands : []).some(bb => bb.on && bb.f != null && Math.abs(Math.log2(c.hz(bb.f) / fz)) < 0.5 && c.db(bb.g) <= -2);
+                      const hpfAlto = c.hpf > 0.001 && c.hpfHz > fz; return { c, corte, hpfAlto }; })
+          .filter(o => !o.corte && !o.hpfAlto).map(o => ({ ...o, score: o.c.meter + (z.pref && z.pref.test(o.c.name) ? 12 : 0) })).sort((a, b) => b.score - a.score).slice(0, 3);
+        if (cand.length) sug = '<div class="sug">Revisa: ' + cand.map(o => `<b>CH ${o.c.n} ${o.c.name}</b>`).join(', ') + ` · prueba cortar 2–3 dB cerca de ${fmtHz(fz)} (Q ≈ 1.5)` + (fz <= 250 ? ' o sube el HPF.' : '.') + '</div>';
+        sug += `<div class="sug">En el GEQ del Main: banda ${fmtF(fz)} −2 dB si el problema es del sistema y no de un canal.</div>`;
+      } else if (d < 0) sug = `<div class="sug">Antes de subir con EQ, revisa que nada esté cortando ahí (HPF, GEQ) y el balance de faders.</div>`;
+      html += `<div class="zona ${d > 0 ? 'alto' : 'bajo'}"><b>${z.n}: ${d > 0 ? '+' : '−'}${Math.abs(d).toFixed(1)} dB</b> <span>(peor en ${fmtF(fz)})</span><div>${d > 0 ? z.msgAlto : z.msgBajo}</div>${sug}</div>`;
+    }
+    if (!hall) html = '<div class="zona ok"><b>Balance tonal dentro de ±3 dB.</b><div>No se ve ninguna zona fuera de lugar respecto a la curva de referencia.</div></div>';
+    $('esDiag').innerHTML = html + `<div class="hint">Basado en ${Math.round(longCount * 2048 / sr)} s de audio. Curva de referencia: caída suave de 1.5 dB por octava. Las sugerencias usan los nombres, medidores y EQ actuales de la consola.</div>`;
+  }
+
+  // ---------- Controles ----------
+  function iniciar() {
+    if (!NA) { setEstado('Abre la APK para escuchar', true); return; }
+    if (!NA.hasPermission()) { NA.requestPermission(); setEstado('Pidiendo permiso…'); return; }
+    let devs = []; try { devs = JSON.parse(NA.devices()); } catch (e) {}
+    const sel = $('esEntrada'); const val = sel.value;
+    sel.innerHTML = '<option value="-1">Automático (USB si hay)</option>' + devs.map(d => `<option value="${d.id}">${d.name}${d.usb ? ' (USB)' : ''}</option>`).join('');
+    if ([...sel.options].some(o => o.value === val)) sel.value = val;
+    const err = NA.start(parseInt(sel.value || '-1'), 48000, 2);
+    if (err) { const e2 = NA.start(parseInt(sel.value || '-1'), 48000, 1); if (e2) { setEstado(e2, true); return; } }
+    activo = true; reset(); setEstado('escuchando'); $('esBtn').textContent = 'Parar';
+  }
+  function parar() { if (NA) NA.stop(); activo = false; setEstado('detenido'); $('esBtn').textContent = 'Escuchar'; }
+  function reset() { bandsPeak.fill(-100); bandsSlow.fill(-100); longSum = new Float64Array(ISO.length); longCount = 0; lufsI = []; fbCand.clear(); alertas = []; }
+
+  document.addEventListener('DOMContentLoaded', () => {});
+  window.F26Escuchar = {
+    init() {
+      $('esBtn').onclick = () => activo ? parar() : iniciar();
+      $('esCanal').onchange = e => { canal = parseInt(e.target.value); reset(); };
+      $('esReset').onclick = reset;
+      $('esAnalizar').onclick = diagnosticar;
+      requestAnimationFrame(dibujar);
+    },
+    parar,
+  };
+})();
