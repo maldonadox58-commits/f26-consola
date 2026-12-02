@@ -807,7 +807,7 @@ setInterval(() => {
   if (!client) return;
   const C = state.channels, son = C.filter(c => !c.mute && c.meter > -50);
   const pen = ($('piPensando') && $('piPensando').textContent) || '';
-  dlog(`estado: MUSICA ${C[0].meter.toFixed(0)} dB${C[0].mute ? ' (mute)' : ''} · Mano ${C[1].meter.toFixed(0)} dB${C[1].mute ? ' (mute)' : ''} · sonando ${son.length}: ${son.map(c => c.n).join(',') || '—'} · control ${control ? 'sí' : 'no'} · piloto ${$('piOn') && $('piOn').checked ? $('piModo').value : 'apagado'}${pen ? ' · «' + pen.slice(0, 90) + '»' : ''}`);
+  dlog(`estado: MUSICA ${C[0].meter.toFixed(0)} dB${C[0].mute ? ' (mute)' : ''} · Mano ${C[1].meter.toFixed(0)} dB${C[1].mute ? ' (mute)' : ''} · sonando ${son.length}: ${son.map(c => c.n).join(',') || '—'} · control ${control ? 'sí' : 'no'} · piloto ${$('piOn') && $('piOn').checked ? $('piModo').value : 'apagado'}${window.F26Piloto && F26Piloto.porQue ? ' · ' + F26Piloto.porQue() : ''} · faders ${C.slice(0,4).map(c => (isFinite(faderToDb(c.volume)) ? faderToDb(c.volume).toFixed(1) : '-∞')).join('/')}${pen ? ' · «' + pen.slice(0, 90) + '»' : ''}`);
 }, 20000);
 
 // ---------- Inicio ----------

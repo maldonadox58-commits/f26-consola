@@ -7,7 +7,7 @@
   const bloqueo = new Map();       // canal -> hasta cuándo está "en manos del técnico"
   const enfriar = new Map();       // canal:tipo -> no tocar antes de…
   const acumFader = new Map(), acumEq = new Map(), usoBanda = new Map(), histZona = new Map(), dirBanda = new Map();   // dirBanda: canal:banda -> {dir, t}   // canal:banda -> frecuencia que le asignó el piloto
-  let on = false, log = [], pendientes = [];
+  let on = false, log = [], pendientes = [], razon = [];
   const compHecho = new Set();     // canales cuyo compresor ya ajustó (una sola vez)
   let excl = new Set(); try { excl = new Set(JSON.parse(localStorage.getItem('f26_piExcl') || '[]')); } catch (e) {}
   let exclIni = false;
@@ -31,8 +31,8 @@
       const actual = C().leer(k); if (actual == null) continue;
       if (Math.abs(actual - v) > 0.004) {
         const n = parseInt(k.split('/')[1].replace('ch', ''));
-        if (!bloqueo.has(n) || bloqueo.get(n) < Date.now()) bit(`CH ${n}: lo moviste tú — no lo toco por 1 minuto`, 'man');
-        bloqueo.set(n, Date.now() + 60000); escrito.delete(k);
+        if (!bloqueo.has(n) || bloqueo.get(n) < Date.now()) bit(`CH ${n}: lo moviste tú — no lo toco por 30 s`, 'man');
+        bloqueo.set(n, Date.now() + 30000); escrito.delete(k);
       }
     }
   }
@@ -86,12 +86,16 @@
   function reglaPareja(Cs) {
     if (!$('piFad').checked) return false;
     for (const [a, b] of parejas(Cs)) {
-      if (a.mute || b.mute || !permitido(a) || !permitido(b) || !libre(a.n) || !libre(b.n)) continue;
-      if (!(a.meter > -50 && b.meter > -50) || Math.abs(a.meter - b.meter) > 3) continue;   // tiene que ser la misma señal en los dos
+      const tag = `par ${a.n}-${b.n}`;
+      if (a.mute || b.mute) { razon.push(tag + ' en mute'); continue; }
+      if (!permitido(a) || !permitido(b)) { razon.push(tag + ' excluido'); continue; }
+      if (!libre(a.n) || !libre(b.n)) { razon.push(tag + ' en tus manos'); continue; }
+      if (!(a.meter > -50 && b.meter > -50) || Math.abs(a.meter - b.meter) > 3) { razon.push(tag + ' señal distinta'); continue; }   // tiene que ser la misma señal en los dos
       const fa = U().faderToDb(a.volume), fb = U().faderToDb(b.volume); if (!isFinite(fa) || !isFinite(fb)) continue;
       const postA = a.meter + fa, postB = b.meter + fb, dif = postB - postA;
+      razon.push(`${tag} fader ${fa.toFixed(1)}/${fb.toFixed(1)} dif ${dif.toFixed(1)}`);
       if (Math.abs(dif) <= 1.5 || !frio(b.n, 'par')) continue;
-      frio(b.n, 'par', 10000);
+      frio(b.n, 'par', 5000);
       const paso = Math.max(-3, Math.min(3, -dif)), nuevo = Math.min(10, fb + paso);
       return hacer(b.n, [[`line/ch${b.n}/volume`, U().curve(nuevo) / 100]], `CH ${b.n} ${b.name}: fader ${fb.toFixed(1)} → ${nuevo.toFixed(1)} dB`,
         `pareja estéreo con CH ${a.n} ${a.name}: estaba ${dif > 0 ? '+' : ''}${dif.toFixed(1)} dB`);
@@ -106,7 +110,7 @@
       const c = Cs.find(x => x.n === b.n); if (!c || c.mute || !libre(b.n) || !permitido(c) || !frio(b.n, 'fad')) continue;
       const acum = acumFader.get(b.n) || 0, paso = b.dif > 0 ? -3 : 3;   // pasos de 3 dB (el doble o la mitad de potencia)
       if (Math.abs(acum + paso) > 9) continue;
-      frio(b.n, 'fad', 10000);
+      frio(b.n, 'fad', 5000);
       const fd = U().faderToDb(c.volume), nuevo = Math.min(10, (isFinite(fd) ? fd : -84) + paso);
       if (hacer(b.n, [[`line/ch${b.n}/volume`, U().curve(nuevo) / 100]], `CH ${b.n} ${b.name}: fader ${fd.toFixed(1)} → ${nuevo.toFixed(1)} dB`,
         `estaba ${b.dif > 0 ? '+' : ''}${b.dif.toFixed(1)} dB respecto a su nivel con la voz`)) acumFader.set(b.n, acum + paso);
@@ -118,6 +122,7 @@
     if (!$('piEq').checked || !window.F26Escuchar) return false;
     const um = F26Escuchar.umbral ? F26Escuchar.umbral() : 4;
     const todas = F26Escuchar.zonas();
+    razon.push('zonas ' + todas.map(z => z.n.split(' ')[0] + (z.d >= 0 ? '+' : '') + z.d.toFixed(1)).join(' ') + ` (margen ${um}, ${F26Escuchar.objetivo ? F26Escuchar.objetivo() : '?'})`);
     todas.forEach(z => { const sg = z.d > um ? 1 : z.d < -um ? -1 : 0; const h = (histZona.get(z.n) || []).concat(sg).slice(-3); histZona.set(z.n, h); });
     const confirmada = z => { const h = histZona.get(z.n) || []; const sg = z.d > 0 ? 1 : -1; return h.length === 3 && h.every(x => x === sg); };
     const zonas = todas.filter(z => Math.abs(z.d) > um && confirmada(z)).sort((a, b) => Math.abs(b.d) - Math.abs(a.d));
@@ -141,15 +146,15 @@
           if (!i) i = natural.find(libreBanda);
           if (!i) continue;                                         // no hay banda libre: no tocar
           const bd = c.bands[i - 1];
-          const db0 = dirBanda.get(c.n + ':' + i); if (db0 && db0.dir > 0 && Date.now() - db0.t < 90000) continue;   // no deshacer lo recién hecho
+          const db0 = dirBanda.get(c.n + ':' + i); if (db0 && db0.dir > 0 && Date.now() - db0.t < 45000) continue;   // no deshacer lo recién hecho
           const actual = U().eqDb(bd.g); if (actual <= -6) continue;   // tope absoluto: nunca más de −6 dB en una banda
-          const nuevo = Math.max(-6, actual - 1);
+          const pasoEq = Math.max(1, Math.min(3, Math.round(z.d - um / 2))); const nuevo = Math.max(-6, actual - pasoEq);
           const cambios = [[`${base}/eqgain${i}`, nuevo / 30 + 0.5]];
           if (!cerca(i)) cambios.push([`${base}/eqfreq${i}`, Math.log(z.fz / 36) / Math.log(500)]);
           usoBanda.set(c.n + ':' + i, usadaPorMi(i) || z.fz); dirBanda.set(c.n + ':' + i, { dir: -1, t: Date.now() });
           cambios.push([`${base}/eqbandon${i}`, 1], [`${base}/eqallon`, 1]);
-          frio(c.n, 'eq', 15000);
-          if (hacer(c.n, cambios, `CH ${c.n} ${c.name}: EQ ${['Low','L-Mid','H-Mid','High'][i - 1]} ${U().fmtHz(cerca(i) ? U().eqHz(bd.f) : z.fz)} ${actual.toFixed(1)} → ${nuevo.toFixed(1)} dB`, `${z.n} cargada +${z.d.toFixed(1)} dB`)) acumEq.set(c.n, acum - 1);
+          frio(c.n, 'eq', 8000);
+          if (hacer(c.n, cambios, `CH ${c.n} ${c.name}: EQ ${['Low','L-Mid','H-Mid','High'][i - 1]} ${U().fmtHz(cerca(i) ? U().eqHz(bd.f) : z.fz)} ${actual.toFixed(1)} → ${nuevo.toFixed(1)} dB`, `${z.n} cargada +${z.d.toFixed(1)} dB`)) acumEq.set(c.n, acum - pasoEq);
           return true;
         } else {
           // falta la zona: si este canal tiene un corte cerca, quitárselo de a 1 dB (sin pasar de 0)
@@ -160,10 +165,10 @@
             && enZona(U().eqHz(o.bd.f)) && !enCargada(U().eqHz(o.bd.f)));
           if (!bands.length || !c.eqOn) continue;
           bands.sort((a, b) => U().eqDb(a.bd.g) - U().eqDb(b.bd.g));
-          const { bd, i } = bands[0], actual = U().eqDb(bd.g), nuevo = Math.min(0, actual + 1);
-          const db1 = dirBanda.get(c.n + ':' + i); if (db1 && db1.dir < 0 && Date.now() - db1.t < 90000) continue;
+          const { bd, i } = bands[0], actual = U().eqDb(bd.g), nuevo = Math.min(0, actual + Math.max(1, Math.min(3, Math.round(-z.d - um / 2))));
+          const db1 = dirBanda.get(c.n + ':' + i); if (db1 && db1.dir < 0 && Date.now() - db1.t < 45000) continue;
           dirBanda.set(c.n + ':' + i, { dir: 1, t: Date.now() });
-          frio(c.n, 'eq', 15000);
+          frio(c.n, 'eq', 8000);
           return hacer(c.n, [[`${base}/eqgain${i}`, nuevo / 30 + 0.5]], `CH ${c.n} ${c.name}: EQ banda ${i} ${U().fmtHz(U().eqHz(bd.f))} ${actual.toFixed(1)} → ${nuevo.toFixed(1)} dB`, `falta ${z.n.toLowerCase()} (${z.d.toFixed(1)} dB) y ahí había un corte`);
         }
       }
@@ -171,13 +176,14 @@
     return false;
   }
   function tick() {
+    razon = [];
     if (!on) return;
     if (!C() || !C().activo()) { $('piEstado').textContent = 'esperando Control'; $('piEstado').className = 'pill err'; $('piPensando').textContent = 'Activa "Control de la consola" arriba y conecta la consola.'; return; }
     const Cs = window.F26 ? F26.canales() : [];
     pintarExcl(Cs);
     const sonando = Cs.filter(c => !c.mute && c.meter > -50 && permitido(c)).length;
     $('piEstado').textContent = $('piModo').value === 'auto' ? 'automático' : 'sugiriendo'; $('piEstado').className = 'pill ok';
-    if (sonando < 2) { $('piPensando').textContent = 'Esperando a que toquen al menos 2 instrumentos (la pista sola no cuenta)…'; return; }
+    if (sonando < 2) { razon.push('sonando permitidos: ' + sonando); $('piPensando').textContent = 'Esperando a que toquen al menos 2 instrumentos (la pista sola no cuenta)…'; return; }
     revisarManual(Cs);
     // ¿Está sonando ruido rosa y se compara contra la curva de música? Cambiar a plano.
     if (window.F26Escuchar && F26Escuchar.objetivo && F26Escuchar.objetivo() === 'vivo' && F26Escuchar.esRuidoRosa && F26Escuchar.esRuidoRosa()) {
@@ -200,6 +206,7 @@
   }
 
   window.F26Piloto = {
+    porQue: () => razon.join(' · '),
     init() {
       $('piOn').onchange = e => {
         if (e.target.checked && !(C() && C().activo())) { alert('Primero activa "Control de la consola" arriba y conecta la consola.'); e.target.checked = false; return; }
