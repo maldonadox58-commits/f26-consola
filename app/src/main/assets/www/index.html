@@ -96,7 +96,7 @@ const N_CH = 16;
 const NATIVE = !!window.NativeNet;
 if (!NATIVE) document.getElementById('nonative').hidden = false;
 const $ = id => document.getElementById(id);
-function toast(t){ const el=$('toast'); el.textContent=t; el.classList.add('show'); clearTimeout(toast.t); toast.t=setTimeout(()=>el.classList.remove('show'),2600); }
+function toast(t){ const el=$('toast'); el.textContent=t; el.classList.add('show'); clearTimeout(toast.t); toast.t=setTimeout(()=>el.classList.remove('show'),Math.max(2600,t.length*60)); }
 
 // ---------- Estado ----------
 const state = {
@@ -156,6 +156,7 @@ async function conectar(){
   }
   try { localStorage.setItem('f26c_ip', ip); } catch(e){}
   setStatus(`conectando a ${ip}…`);
+  if (ip.startsWith('169.254.')) setTimeout(()=>{ if (!/^conectado/.test(state.status)) setStatus('la consola tiene IP 169.254: ponle IP fija (ver ayuda)'); toast('La consola tiene una IP automática 169.254 y Android no llega a ella. En UC Surface › Red › Asignada ponle una IP fija del rango de tu Wi-Fi (ej. 192.168.1.200).'); }, 6000);
   const slow = setTimeout(()=>{ if (!/^conectado/.test(state.status)) toast('No responde. Revisa que el teléfono y la consola estén en el mismo router, y cierra UC Surface en los otros equipos.'); }, 10000);
 
   client = new Client({ host: ip, port: 53000 }, { autoreconnect: true, logLevel: 'warn' });
