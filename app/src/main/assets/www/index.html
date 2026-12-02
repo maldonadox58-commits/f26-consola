@@ -297,9 +297,11 @@ function guardar(){
   let msg = 'Registro guardado';
   if (client && NATIVE){
     let completo = null;
-    try { const d = client.dumpState(); const pick = o => o && typeof o === 'object' ? { line:o.line, main:o.main, aux:o.aux, fxreturn:o.fxreturn } : null;
-          completo = { internal: pick(d.internal), cache: pick(d.cache) }; } catch(e){ completo = { error: e.message }; }
-    const texto = JSON.stringify({ ...r, completo }, null, 1);
+    try { const d = client.dumpState(); completo = { internal: d.internal, cache: d.cache }; } catch(e){ completo = { error: e.message }; dlog('volcado: '+e.message); }
+    let texto;
+    try { texto = JSON.stringify({ ...r, completo }, (k,v) => typeof v === 'bigint' ? v.toString() : v); }
+    catch(e){ dlog('json: '+e.message); texto = JSON.stringify({ ...r, completo: { error: e.message } }); }
+    dlog('registro: ' + Math.round(texto.length/1024) + ' KB');
     let uri = '';
     try { uri = NativeNet.saveZip ? NativeNet.saveZip(`F26_${id}.zip`, `F26_${id}.json`, texto) : ''; } catch(e){ dlog('zip: '+e.message); }
     if (!uri){ const ruta = NativeNet.saveFile(`F26_${id}.json`, texto); msg += ruta ? ` · en ${ruta}` : ' (no pude escribir el archivo)'; }
