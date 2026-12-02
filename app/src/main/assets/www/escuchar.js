@@ -446,6 +446,15 @@
         return { n: z.n, pref: z.pref, d: dz, prom: d, fz, lo: z.lo, hi: z.hi }; });
     },
     rangoDe,
+    esRuidoRosa() {
+      if (!activo || bandsZona.some(v => v < -99) || varN < 60) return false;
+      const bs = ISO.map((f, b) => b).filter(b => ISO[b] >= 100 && ISO[b] <= 8000);
+      const variacion = bs.reduce((a, b) => { const m = varS[b] / varN; return a + Math.sqrt(Math.max(0, varS2[b] / varN - m * m)); }, 0) / bs.length;
+      const m = bs.reduce((a, b) => a + bandsZona[b], 0) / bs.length;
+      const plano = bs.every(b => Math.abs(bandsZona[b] - m) < 8);
+      return variacion < 3 && plano;
+    },
+    ponerObjetivo(o) { objetivo = o; pintarObj(); },
     umbral() { return objetivo === 'vivo' ? 4 : 2; },
     objetivo: () => objetivo,
   };

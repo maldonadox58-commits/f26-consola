@@ -75,6 +75,30 @@
     }
     return false;
   }
+  // Pareja estéreo (impar/par consecutivos enlazados, la pista, o nombres iguales): con la misma señal deben quedar al mismo nivel
+  function parejas(Cs) {
+    const base = n => String(n).toLowerCase().replace(/\s*(l|r|izq|der|left|right|1|2)$/i, '').trim();
+    const out = [];
+    for (const a of Cs) { if (a.n % 2 !== 1) continue; const b = Cs.find(x => x.n === a.n + 1); if (!b) continue;
+      if ((a.link && b.link) || esPista(a) || esPista(b) || base(a.name) === base(b.name)) out.push([a, b]); }
+    return out;
+  }
+  function reglaPareja(Cs) {
+    if (!$('piFad').checked) return false;
+    for (const [a, b] of parejas(Cs)) {
+      if (a.mute || b.mute || !permitido(a) || !permitido(b) || !libre(a.n) || !libre(b.n)) continue;
+      if (!(a.meter > -50 && b.meter > -50) || Math.abs(a.meter - b.meter) > 3) continue;   // tiene que ser la misma señal en los dos
+      const fa = U().faderToDb(a.volume), fb = U().faderToDb(b.volume); if (!isFinite(fa) || !isFinite(fb)) continue;
+      const postA = a.meter + fa, postB = b.meter + fb, dif = postB - postA;
+      if (Math.abs(dif) <= 1.5 || !frio(b.n, 'par')) continue;
+      frio(b.n, 'par', 10000);
+      const paso = Math.max(-3, Math.min(3, -dif)), nuevo = Math.min(10, fb + paso);
+      return hacer(b.n, [[`line/ch${b.n}/volume`, U().curve(nuevo) / 100]], `CH ${b.n} ${b.name}: fader ${fb.toFixed(1)} → ${nuevo.toFixed(1)} dB`,
+        `pareja estéreo con CH ${a.n} ${a.name}: estaba ${dif > 0 ? '+' : ''}${dif.toFixed(1)} dB`);
+    }
+    return false;
+  }
+
   function reglaBalance(Cs) {
     if (!$('piFad').checked || !window.F26Balance) return false;
     const bal = F26Balance.estado().filter(b => !b.esRef && b.tipo !== 'pista' && Math.abs(b.dif) > 3).sort((a, b) => Math.abs(b.dif) - Math.abs(a.dif));
@@ -155,7 +179,11 @@
     $('piEstado').textContent = $('piModo').value === 'auto' ? 'automático' : 'sugiriendo'; $('piEstado').className = 'pill ok';
     if (sonando < 2) { $('piPensando').textContent = 'Esperando a que toquen al menos 2 instrumentos (la pista sola no cuenta)…'; return; }
     revisarManual(Cs);
-    const hizo = reglaCompresor(Cs) || reglaBalance(Cs) || reglaEq(Cs);
+    // ¿Está sonando ruido rosa y se compara contra la curva de música? Cambiar a plano.
+    if (window.F26Escuchar && F26Escuchar.objetivo && F26Escuchar.objetivo() === 'vivo' && F26Escuchar.esRuidoRosa && F26Escuchar.esRuidoRosa()) {
+      F26Escuchar.ponerObjetivo('rosa'); bit('Detecté ruido rosa: ahora comparo contra plano', 'info'); histZona.clear();
+    }
+    const hizo = reglaCompresor(Cs) || reglaPareja(Cs) || reglaBalance(Cs) || reglaEq(Cs);
     const bloq = [...bloqueo].filter(([, t]) => t > Date.now()).map(([n]) => 'CH ' + n);
     $('piPensando').innerHTML = `Escuchando ${sonando} canales.` + (bloq.length ? ` En tus manos: ${bloq.join(', ')}.` : '') + (hizo ? '' : ' Todo dentro de lo esperado.');
   }
