@@ -119,6 +119,9 @@
   .ctrlrow button{width:auto;margin:0;padding:6px 9px;font-size:12px}
   #undoBtn{width:auto;margin:0;padding:5px 10px;font-size:12px;display:none}
   body.control #undoBtn{display:inline-block}
+  .autobox{margin-top:10px;background:#0b0d10;border:1px solid var(--line);border-radius:10px;padding:10px}
+  .autobox label{display:flex;align-items:center;gap:8px;font-size:14px}
+  .autobox input{width:18px;height:18px}
   .nonative{background:#3a2a0a;color:#ffd58a;font-size:12px;padding:8px 12px}
   @media (max-width:820px){ main{flex-direction:column} aside{width:100%;flex-basis:auto} }
 </style>
@@ -159,11 +162,17 @@
     </div>
     <div class="fb" id="esFb" hidden></div>
     <div class="row" style="margin-top:8px"><span class="hint" style="margin:0">GEQ a corregir:</span><select id="esGeq"><option value="main">Main L/R</option></select></div>
+    <div class="autobox">
+      <label><input type="checkbox" id="esAutoFb"> <b>Anti-feedback automático</b></label>
+      <div class="hint" style="margin:2px 0 0 26px">Corta −3 dB en el GEQ elegido cuando un tono se sostiene. Máximo −9 dB por banda y 8 bandas. Necesita el Control activado.</div>
+      <div id="esAutoLog" class="hint" style="margin:6px 0 0 26px"></div>
+      <button class="mini sec" id="esAutoRest" style="margin:6px 0 0 26px;display:none">Quitar los cortes automáticos</button>
+    </div>
   </div>
   <div class="card">
     <div class="row"><b style="font-size:15px">Diagnóstico</b>
       <select id="esModo" style="flex:1"><option value="mezcla">Mezcla (música / banda)</option><option value="rosa">Ruido rosa (medir el sistema)</option></select></div>
-    <div class="row" style="margin-top:8px"><button id="esAnalizar">Analizar</button></div>
+    <div class="row" style="margin-top:8px"><button id="esAnalizar">Analizar</button><button id="esAuto15" class="sec">Medir 15 s y ajustar solo</button></div>
     <div id="esDiag"><div class="hint">Toca <b>Escuchar</b> con la banda tocando, espera 10–20 s y luego <b>Analizar mezcla</b>. Las sugerencias cruzan lo que se oye con los nombres, medidores y EQ de la consola.</div></div>
   </div>
 </section>

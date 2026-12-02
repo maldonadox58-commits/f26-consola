@@ -41,7 +41,7 @@
   let bandsSlow = new Float32Array(ISO.length).fill(-100);
   let bandsPeak = new Float32Array(ISO.length).fill(-100);
   let longSum = new Float64Array(ISO.length), longCount = 0, longRms = 0;  // promedio largo para el diagnóstico
-  let activo = false, ultimoAnalisis = 0, nivelRMS = -100, ultimaCorreccion = [];
+  let activo = false, ultimoAnalisis = 0, nivelRMS = -100, ultimaCorreccion = [], bloqueN = 0;
   // LUFS (filtro K aproximado: shelf +4 dB @1.5 kHz + HPF 38 Hz), por bloques de 100 ms
   let kState = null, blk = [], lufsM = -70, lufsS = -70, lufsI = [];
   // feedback
@@ -94,7 +94,7 @@
     lufsM = -0.691 + 10 * Math.log10(mean(blk.slice(-msN)) + 1e-12);
     lufsS = -0.691 + 10 * Math.log10(mean(blk) + 1e-12);
     if (lufsM > -70) { lufsI.push(Math.pow(10, (lufsM + 0.691) / 10)); if (lufsI.length > 20000) lufsI.shift(); }
-    analizar();
+    if ((bloqueN = (bloqueN + 1) % 2) === 0) analizar();
   };
 
   function analizar() {
@@ -147,6 +147,47 @@
     }
     for (const [key, c] of fbCand) if (!vistos.has(key) && now - c.ult > 150) fbCand.delete(key);
     alertas = [...fbCand.values()].filter(c => now - c.desde > 1500 && c.prom > 20).sort((a, b) => b.prom - a.prom).slice(0, 3);
+    if (autoFb && alertas.length) autoCorte(alertas[0], now);
+  }
+
+  // ---------- Anti-feedback automático ----------
+  let autoFb = false; const autoCortes = new Map(); // banda -> {orig, total, ultimo}
+  function autoCorte(a, now) {
+    if (!window.F26Control || !F26Control.activo()) return;
+    const banda = ISO.indexOf(nearestISO(a.f)) + 1, id = $('esGeq').value;
+    const k = id + ':' + banda, r = autoCortes.get(k);
+    if (r && now - r.ultimo < 4000) return;                 // darle tiempo a que el corte haga efecto
+    if (r && r.total <= -9) return;                          // tope por banda
+    if (!r && autoCortes.size >= 8) return;                  // tope de bandas
+    const orig = r ? r.orig : F26Control.geqLeer(id, banda);
+    if (!F26Control.geqAplicar(id, [[banda, -3]], `auto feedback ${fmtF(ISO[banda - 1])} −3 dB`)) return;
+    autoCortes.set(k, { id, banda, orig, total: (r ? r.total : 0) - 3, ultimo: now });
+    fbCand.clear(); alertas = [];
+    const hora = new Date().toLocaleTimeString('es-DO', { hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true });
+    $('esAutoLog').innerHTML = [...autoCortes.values()].map(c => `${fmtF(ISO[c.banda - 1])}: ${c.total} dB`).join(' · ') + ` <span>(último ${hora})</span>`;
+    $('esAutoRest').style.display = '';
+    if (window.toast) toast(`Anti-feedback: ${fmtF(ISO[banda - 1])} −3 dB en el GEQ`);
+  }
+  function quitarAutos() {
+    if (!autoCortes.size || !window.F26Control || !F26Control.activo()) return;
+    autoFb = false; $('esAutoFb').checked = false; fbCand.clear(); alertas = [];
+    const porGeq = {}; for (const c of autoCortes.values()) (porGeq[c.id] = porGeq[c.id] || []).push([c.banda, c.orig - F26Control.geqLeer(c.id, c.banda)]);
+    for (const id in porGeq) F26Control.geqAplicar(id, porGeq[id], 'quitar cortes automáticos');
+    autoCortes.clear(); $('esAutoLog').textContent = 'Cortes automáticos quitados; anti-feedback automático apagado.'; $('esAutoRest').style.display = 'none';
+  }
+
+  // ---------- Medir 15 s y ajustar solo (ruido rosa) ----------
+  function auto15() {
+    if (!window.F26Control || !F26Control.activo()) { alert('Activa "Control de la consola" arriba (y conecta la consola) para que ajuste solo.'); return; }
+    if (!activo && !iniciar()) return;
+    $('esModo').value = 'rosa'; reset();
+    let t = 15; const b = $('esAuto15'); b.disabled = true;
+    const iv = setInterval(() => { b.textContent = `Midiendo… ${t}s`; if (--t < 0) { clearInterval(iv); b.disabled = false; b.textContent = 'Medir 15 s y ajustar solo';
+      medirRosa();
+      if (ultimaCorreccion.length) { const id = $('esGeq').value; F26Control.geqAplicar(id, ultimaCorreccion, `ajuste automático con ruido rosa (${ultimaCorreccion.length} bandas)`);
+        $('esDiag').insertAdjacentHTML('afterbegin', `<div class="zona ok"><b>✓ Aplicado al GEQ ${$('esGeq').selectedOptions[0].textContent}</b><div>${ultimaCorreccion.length} bandas corregidas. Usa Deshacer si no te convence. Vuelve a medir para confirmar.</div></div>`);
+        ultimaCorreccion = []; }
+    } }, 1000);
   }
 
   // ---------- Pantalla ----------
@@ -323,6 +364,9 @@
       $('esBtn').onclick = () => activo ? parar() : iniciar();
       $('esCanal').onchange = e => { canal = parseInt(e.target.value); reset(); };
       $('esReset').onclick = reset;
+      $('esAutoFb').onchange = e => { if (e.target.checked && !(window.F26Control && F26Control.activo())) { alert('Primero activa "Control de la consola" arriba y conecta la consola.'); e.target.checked = false; return; } autoFb = e.target.checked; if (autoFb && !activo) iniciar(); };
+      $('esAutoRest').onclick = quitarAutos;
+      $('esAuto15').onclick = auto15;
       $('esAnalizar').onclick = () => ($('esModo').value === 'rosa' ? medirRosa() : diagnosticar());
       $('esModo').onchange = () => { $('esDiag').innerHTML = '<div class="hint">' + ($('esModo').value === 'rosa' ? 'Pon ruido rosa por el sistema, toca <b>Reiniciar</b>, espera 10–20 s y toca <b>Analizar</b>.' : 'Deja escuchar la mezcla 10–20 s y toca <b>Analizar</b>.') + '</div>'; };
       requestAnimationFrame(dibujar);
