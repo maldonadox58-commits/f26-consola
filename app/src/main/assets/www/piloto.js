@@ -58,7 +58,7 @@
   // ---------- Reglas ----------
   // Compresor: la app decide todo según el instrumento (lo enciende, ratio, umbral según el pico real y ganancia de salida)
   // [nombre, ratio, dB a comprimir, attack ms, release ms]
-  const PRESET = [[/cant|voz|vox|coro|lead|domingo/i, 3, 4, 10, 120], [/baj|bass/i, 4, 5, 25, 200], [/trump|tromp|sax|trom?bon|metal/i, 3, 3, 15, 100],
+  const PRESET = [[/cant|voz|vox|coro|lead|domingo/i, 3, 4, 10, 120], [/baj|bass/i, 4, 5, 25, 200], [/trump|tromp|sax|trom?b[oó]|metal/i, 3, 3, 15, 100],
     [/conga|quinto|duo|tumba|bong|timbal|tambora|g[uü]ira|perc|bombo|kick/i, 4, 3, 5, 80], [/piano|teclado|key/i, 2, 2, 20, 150]];
   function reglaCompresor(Cs) {
     if (!$('piComp').checked) return false;
@@ -112,7 +112,7 @@
 
   // Filtro pasa-altos según el instrumento: solo lo SUBE si está apagado o muy bajo (nunca lo baja)
   const HPF = [[/bajo|bass|bombo|kick|pista|m[uú]sic|track|mano/i, 0], [/g[uü]ira|guiro|shaker|maraca/i, 300], [/trump|tromp/i, 150],
-    [/voz|vox|cantante|coro|lead|domingo/i, 100], [/sax|alto|tenor/i, 100], [/trom?bon/i, 80], [/piano|teclado|key/i, 60],
+    [/voz|vox|cantante|coro|lead|domingo/i, 100], [/sax|alto|tenor/i, 100], [/trom?b[oó]/i, 80], [/piano|teclado|key/i, 60],
     [/conga|quinto|duo|tumba|bong|timbal|tambora|perc/i, 60]];
   function reglaHpf(Cs) {
     if (!$('piEq').checked) return false;
@@ -137,6 +137,33 @@
       sat.set(c.n, []);
       return hacer(c.n, [[`line/ch${c.n}/preampgain`, ng / 60], [`line/ch${c.n}/volume`, U().curve(nf) / 100]],
         `CH ${c.n} ${c.name}: ganancia ${g.toFixed(1)} → ${ng.toFixed(1)} dB y fader +${(g - ng).toFixed(1)} dB`, `la entrada está muy caliente (${c.meter.toFixed(0)} dB), riesgo de distorsión`);
+    }
+    return false;
+  }
+
+  // Paneo de orquesta: solo si toda la familia está al centro (si ya la paneaste tú, se respeta)
+  const FAM = [['metales', /trump|tromp|sax|trom?b[oó]|metal/i, 0.30], ['percusión', /conga|quinto|duo|tumba|bong|timbal|tambora|g[uü]ira|perc|shaker|maraca/i, 0.25], ['coros', /coro/i, 0.20]];
+  const panTxt = v => { const x = Math.round((v - 0.5) * 200); return x === 0 ? 'C' : (x < 0 ? 'L' : 'R') + Math.abs(x); };
+  const panHecho = new Set();
+  function reglaPan(Cs) {
+    if (!$('piPan') || !$('piPan').checked) return false;
+    for (const [fam, re, r] of FAM) {
+      if (panHecho.has(fam)) continue;
+      const m = Cs.filter(c => re.test(c.name) && !c.link && c.pan != null && permitido(c) && libre(c.n)).sort((a, b) => a.n - b.n);
+      panHecho.add(fam);
+      if (m.length < 2) continue;
+      if (m.some(c => Math.abs(c.pan - 0.5) > 0.01)) { bit(`Paneo de ${fam}: ya lo tienes abierto (${m.map(c => c.name + ' ' + panTxt(c.pan)).join(', ')}) — lo respeto`, 'info'); continue; }
+      // repartir de izquierda a derecha, alternando lados para que canales vecinos no queden juntos
+      const pos = m.map((_, i) => m.length === 1 ? 0 : -r + 2 * r * i / (m.length - 1));
+      const orden = []; let a = 0, b = pos.length - 1; while (a <= b) { orden.push(pos[a++]); if (a <= b) orden.push(pos[b--]); }
+      const cambios = m.map((c, i) => [`line/ch${c.n}/pan`, 0.5 + orden[i] / 2]);
+      return hacer(m[0].n, cambios, `Paneo de ${fam}: ${m.map((c, i) => c.name + ' ' + panTxt(0.5 + orden[i] / 2)).join(', ')}`, 'estaban todos al centro, uno encima del otro');
+    }
+    // Lo que debe ir al centro: voz principal, bajo, bombo
+    for (const c of Cs) {
+      if (!/cantante|voz|vox|lead|domingo|baj|bass|bombo|kick/i.test(c.name) || /coro/i.test(c.name) || c.link || c.pan == null || !permitido(c) || !libre(c.n) || panHecho.has('c' + c.n)) continue;
+      panHecho.add('c' + c.n);
+      if (Math.abs(c.pan - 0.5) > 0.05) return hacer(c.n, [[`line/ch${c.n}/pan`, 0.5]], `CH ${c.n} ${c.name}: paneo ${panTxt(c.pan)} → C`, 'la voz principal, el bajo y el bombo van al centro');
     }
     return false;
   }
@@ -227,7 +254,7 @@
     if (window.F26Escuchar && F26Escuchar.objetivo && F26Escuchar.objetivo() === 'vivo' && F26Escuchar.esRuidoRosa && F26Escuchar.esRuidoRosa()) {
       F26Escuchar.ponerObjetivo('rosa'); bit('Detecté ruido rosa: ahora comparo contra plano', 'info'); histZona.clear();
     }
-    const hizo = reglaGanancia(Cs) || reglaCompresor(Cs) || reglaPareja(Cs) || reglaHpf(Cs) || reglaBalance(Cs) || reglaEq(Cs);
+    const hizo = reglaGanancia(Cs) || reglaCompresor(Cs) || reglaPareja(Cs) || reglaPan(Cs) || reglaHpf(Cs) || reglaBalance(Cs) || reglaEq(Cs);
     if (hizo) ultimaAccion = Date.now();
     else if (Date.now() - ultimaAccion > 30000 && Date.now() - ultimoInforme > 30000) {
       ultimoInforme = Date.now(); bit('Revisé y no hay nada que corregir: ' + razon.join(' · '), 'info');
@@ -253,7 +280,7 @@
       $('piOn').onchange = e => {
         if (e.target.checked && !(C() && C().activo())) { alert('Primero activa "Control de la consola" arriba y conecta la consola.'); e.target.checked = false; return; }
         if (e.target.checked && $('piModo').value === 'auto' && !confirm('El piloto va a mover faders, compresores' + ($('piEq').checked ? ' y EQ' : '') + ' solo, de a poco y con topes. ¿Activar?')) { e.target.checked = false; return; }
-        on = e.target.checked; if (on) compHecho.clear(); bit(on ? `Piloto activado (${$('piModo').value === 'auto' ? 'automático' : 'solo sugerir'})` : 'Piloto apagado', 'info');
+        on = e.target.checked; if (on) { compHecho.clear(); panHecho.clear(); } bit(on ? `Piloto activado (${$('piModo').value === 'auto' ? 'automático' : 'solo sugerir'})` : 'Piloto apagado', 'info');
         if (!on) { $('piEstado').textContent = 'apagado'; $('piEstado').className = 'pill'; $('piPensando').textContent = ''; }
       };
       $('piModo').onchange = () => { pendientes = []; pintarSug(); if (on) bit('Modo: ' + ($('piModo').value === 'auto' ? 'automático' : 'solo sugerir'), 'info'); };

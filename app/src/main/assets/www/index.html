@@ -197,6 +197,7 @@
       <div class="row" style="margin:8px 0 0 26px"><select id="piModo"><option value="sugerir">Solo sugerir (yo confirmo)</option><option value="auto">Automático (aplica solo)</option></select></div>
       <div style="margin:8px 0 0 26px;display:flex;flex-direction:column;gap:6px;font-size:13px">
         <label><input type="checkbox" id="piFad" checked> Balance de faders (pasos de 3 dB, máx. ±9 dB)</label>
+        <label><input type="checkbox" id="piPan" checked> Paneos (abre metales, percusión y coros si están todos al centro; voz, bajo y bombo al centro)</label>
         <label><input type="checkbox" id="piComp" checked> Compresores (umbral según el pico real)</label>
         <label><input type="checkbox" id="piEq"> EQ de canales (pasos de 1 dB: corta donde sobra, máx. −6 dB; quita cortes donde falta)</label>
       </div>
@@ -390,6 +391,7 @@ function readChannels(){
     ch.lim = !!num(g(`${b}/limit/limiteron`));
     ch.gate = !!num(g(`${b}/gate/on`));
     ch.link = !!num(g(`${b}/link`));
+    ch.pan = num(g(`${b}/pan`));
   }
   const mv = num(g('main/ch1/volume')); if (mv != null) state.main.volume = mv;
   state.main.mute = !!num(g('main/ch1/mute'));
