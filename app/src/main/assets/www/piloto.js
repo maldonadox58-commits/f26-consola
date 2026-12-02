@@ -6,7 +6,7 @@
   const escrito = new Map();       // clave -> último valor que escribió el piloto
   const bloqueo = new Map();       // canal -> hasta cuándo está "en manos del técnico"
   const enfriar = new Map();       // canal:tipo -> no tocar antes de…
-  const acumFader = new Map(), acumEq = new Map(), usoBanda = new Map();   // canal:banda -> frecuencia que le asignó el piloto
+  const acumFader = new Map(), acumEq = new Map(), usoBanda = new Map(), histZona = new Map(), dirBanda = new Map();   // dirBanda: canal:banda -> {dir, t}   // canal:banda -> frecuencia que le asignó el piloto
   let on = false, log = [], pendientes = [];
   const compHecho = new Set();     // canales cuyo compresor ya ajustó (una sola vez)
   let excl = new Set(); try { excl = new Set(JSON.parse(localStorage.getItem('f26_piExcl') || '[]')); } catch (e) {}
@@ -80,9 +80,9 @@
     const bal = F26Balance.estado().filter(b => !b.esRef && b.tipo !== 'pista' && Math.abs(b.dif) > 3).sort((a, b) => Math.abs(b.dif) - Math.abs(a.dif));
     for (const b of bal) {
       const c = Cs.find(x => x.n === b.n); if (!c || c.mute || !libre(b.n) || !permitido(c) || !frio(b.n, 'fad')) continue;
-      const acum = acumFader.get(b.n) || 0, paso = b.dif > 0 ? -1 : 1;
-      if (Math.abs(acum + paso) > 6) continue;
-      frio(b.n, 'fad', 8000);
+      const acum = acumFader.get(b.n) || 0, paso = b.dif > 0 ? -3 : 3;   // pasos de 3 dB (el doble o la mitad de potencia)
+      if (Math.abs(acum + paso) > 9) continue;
+      frio(b.n, 'fad', 10000);
       const fd = U().faderToDb(c.volume), nuevo = Math.min(10, (isFinite(fd) ? fd : -84) + paso);
       if (hacer(b.n, [[`line/ch${b.n}/volume`, U().curve(nuevo) / 100]], `CH ${b.n} ${b.name}: fader ${fd.toFixed(1)} → ${nuevo.toFixed(1)} dB`,
         `estaba ${b.dif > 0 ? '+' : ''}${b.dif.toFixed(1)} dB respecto a su nivel con la voz`)) acumFader.set(b.n, acum + paso);
@@ -93,7 +93,10 @@
   function reglaEq(Cs) {
     if (!$('piEq').checked || !window.F26Escuchar) return false;
     const um = F26Escuchar.umbral ? F26Escuchar.umbral() : 4;
-    const zonas = F26Escuchar.zonas().filter(z => Math.abs(z.d) > um).sort((a, b) => Math.abs(b.d) - Math.abs(a.d));
+    const todas = F26Escuchar.zonas();
+    todas.forEach(z => { const sg = z.d > um ? 1 : z.d < -um ? -1 : 0; const h = (histZona.get(z.n) || []).concat(sg).slice(-3); histZona.set(z.n, h); });
+    const confirmada = z => { const h = histZona.get(z.n) || []; const sg = z.d > 0 ? 1 : -1; return h.length === 3 && h.every(x => x === sg); };
+    const zonas = todas.filter(z => Math.abs(z.d) > um && confirmada(z)).sort((a, b) => Math.abs(b.d) - Math.abs(a.d));
     const bal = window.F26Balance ? F26Balance.estado() : [];
     const cubre = (c, z) => esPista(c) || (z.pref && z.pref.test(c.name) && (() => { const [lo, hi] = F26Escuchar.rangoDe(c.name); return z.fz >= lo && z.fz <= hi; })());
     for (const z of zonas) {
@@ -114,11 +117,12 @@
           if (!i) i = natural.find(libreBanda);
           if (!i) continue;                                         // no hay banda libre: no tocar
           const bd = c.bands[i - 1];
+          const db0 = dirBanda.get(c.n + ':' + i); if (db0 && db0.dir > 0 && Date.now() - db0.t < 90000) continue;   // no deshacer lo recién hecho
           const actual = U().eqDb(bd.g); if (actual <= -6) continue;   // tope absoluto: nunca más de −6 dB en una banda
           const nuevo = Math.max(-6, actual - 1);
           const cambios = [[`${base}/eqgain${i}`, nuevo / 30 + 0.5]];
           if (!cerca(i)) cambios.push([`${base}/eqfreq${i}`, Math.log(z.fz / 36) / Math.log(500)]);
-          usoBanda.set(c.n + ':' + i, usadaPorMi(i) || z.fz);
+          usoBanda.set(c.n + ':' + i, usadaPorMi(i) || z.fz); dirBanda.set(c.n + ':' + i, { dir: -1, t: Date.now() });
           cambios.push([`${base}/eqbandon${i}`, 1], [`${base}/eqallon`, 1]);
           frio(c.n, 'eq', 15000);
           if (hacer(c.n, cambios, `CH ${c.n} ${c.name}: EQ ${['Low','L-Mid','H-Mid','High'][i - 1]} ${U().fmtHz(cerca(i) ? U().eqHz(bd.f) : z.fz)} ${actual.toFixed(1)} → ${nuevo.toFixed(1)} dB`, `${z.n} cargada +${z.d.toFixed(1)} dB`)) acumEq.set(c.n, acum - 1);
@@ -133,6 +137,8 @@
           if (!bands.length || !c.eqOn) continue;
           bands.sort((a, b) => U().eqDb(a.bd.g) - U().eqDb(b.bd.g));
           const { bd, i } = bands[0], actual = U().eqDb(bd.g), nuevo = Math.min(0, actual + 1);
+          const db1 = dirBanda.get(c.n + ':' + i); if (db1 && db1.dir < 0 && Date.now() - db1.t < 90000) continue;
+          dirBanda.set(c.n + ':' + i, { dir: 1, t: Date.now() });
           frio(c.n, 'eq', 15000);
           return hacer(c.n, [[`${base}/eqgain${i}`, nuevo / 30 + 0.5]], `CH ${c.n} ${c.name}: EQ banda ${i} ${U().fmtHz(U().eqHz(bd.f))} ${actual.toFixed(1)} → ${nuevo.toFixed(1)} dB`, `falta ${z.n.toLowerCase()} (${z.d.toFixed(1)} dB) y ahí había un corte`);
         }
@@ -160,7 +166,7 @@
     if (!confirm(`¿Regresar ${cambios.length} parámetros a como estaban antes del piloto?`)) return;
     C().grupo(cambios, 'Piloto: volver al punto de partida');
     bit(`Volví al punto de partida (${cambios.length} parámetros)`, 'info');
-    orig.clear(); escrito.clear(); acumFader.clear(); acumEq.clear(); compHecho.clear(); usoBanda.clear();
+    orig.clear(); escrito.clear(); acumFader.clear(); acumEq.clear(); compHecho.clear(); usoBanda.clear(); histZona.clear(); dirBanda.clear();
     on = false; $('piOn').checked = false; $('piEstado').textContent = 'apagado'; $('piEstado').className = 'pill'; $('piPensando').textContent = '';
     bit('Piloto apagado después de volver al punto de partida', 'info');
   }

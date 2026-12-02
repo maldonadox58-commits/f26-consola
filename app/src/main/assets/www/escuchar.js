@@ -39,6 +39,7 @@
   const ring = new Float32Array(N); let wpos = 0, filled = 0;
   let bandsFast = new Float32Array(ISO.length).fill(-100);
   let bandsSlow = new Float32Array(ISO.length).fill(-100);
+  let bandsZona = new Float32Array(ISO.length).fill(-100);   // promedio lento (~6 s) para que el piloto decida
   let bandsPeak = new Float32Array(ISO.length).fill(-100);
   let longSum = new Float64Array(ISO.length), longCount = 0, longRms = 0, varS = new Float64Array(ISO.length), varS2 = new Float64Array(ISO.length), varN = 0;  // promedio largo para el diagnóstico
   let activo = false, ultimoAnalisis = 0, nivelRMS = -100, ultimaCorreccion = [], bloqueN = 0, esRosa = false;
@@ -117,6 +118,7 @@
       const db = 10 * Math.log10(s + 1e-12);
       bandsFast[b] = db;
       bandsSlow[b] = bandsSlow[b] < -99 ? db : bandsSlow[b] * 0.9 + db * 0.1;
+      const pz = Math.pow(10, db / 10); bandsZona[b] = bandsZona[b] < -99 ? db : 10 * Math.log10(Math.pow(10, bandsZona[b] / 10) * 0.985 + pz * 0.015);
       bandsPeak[b] = Math.max(db, bandsPeak[b] - 0.15);
       if (db > -80) { longSum[b] += Math.pow(10, db / 10); }
     }
@@ -411,7 +413,7 @@
     return true;
   }
   function parar() { if (NA) NA.stop(); activo = false; setEstado('detenido'); $('esBtn').textContent = 'Escuchar'; }
-  function reset() { bandsPeak.fill(-100); bandsSlow.fill(-100); longSum = new Float64Array(ISO.length); longCount = 0; longRms = 0; varS = new Float64Array(ISO.length); varS2 = new Float64Array(ISO.length); varN = 0; lufsI = []; fbCand.clear(); alertas = []; }
+  function reset() { bandsPeak.fill(-100); bandsSlow.fill(-100); bandsZona.fill(-100); longSum = new Float64Array(ISO.length); longCount = 0; longRms = 0; varS = new Float64Array(ISO.length); varS2 = new Float64Array(ISO.length); varN = 0; lufsI = []; fbCand.clear(); alertas = []; }
 
   document.addEventListener('DOMContentLoaded', () => {});
   window.F26Escuchar = {
@@ -430,11 +432,11 @@
     },
     parar, iniciar, capturando: () => activo,
     zonas() {
-      if (!activo || nivelRMS < -50 || bandsSlow.some(v => v < -99)) return [];
+      if (!activo || nivelRMS < -50 || bandsZona.some(v => v < -99)) return [];
       const ref = refDb;
       const idx = ISO.map((f, b) => b).filter(b => ISO[b] >= 31.5 && ISO[b] <= 12500);
-      const off = idx.reduce((s, b) => s + (bandsSlow[b] - ref(b)), 0) / idx.length;
-      const dev = b => bandsSlow[b] - ref(b) - off;
+      const off = idx.reduce((s, b) => s + (bandsZona[b] - ref(b)), 0) / idx.length;
+      const dev = b => bandsZona[b] - ref(b) - off;
       return ZONAS.map(z => { const bs = idx.filter(b => ISO[b] >= z.lo && ISO[b] <= z.hi); const d = bs.reduce((s, b) => s + dev(b), 0) / bs.length;
         const peor = bs.reduce((a, b) => dev(b) > dev(a) ? b : a), hueco = bs.reduce((a, b) => dev(b) < dev(a) ? b : a);
         // Con referencia exacta (aprendida o ruido rosa) se mira la banda peor; con la curva genérica, el promedio de la zona
@@ -444,7 +446,7 @@
         return { n: z.n, pref: z.pref, d: dz, prom: d, fz, lo: z.lo, hi: z.hi }; });
     },
     rangoDe,
-    umbral() { return objetivo === 'vivo' ? 4 : 2.5; },
+    umbral() { return objetivo === 'vivo' ? 4 : 2; },
     objetivo: () => objetivo,
   };
 })();
