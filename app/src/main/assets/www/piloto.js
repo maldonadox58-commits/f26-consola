@@ -12,7 +12,7 @@
   let excl = new Set(); try { excl = new Set(JSON.parse(localStorage.getItem('f26_piExcl') || '[]')); } catch (e) {}
   let exclIni = false;
   const esPista = c => /m[uú]sic|pista|track/i.test(c.name);
-  const permitido = c => !excl.has(c.n) && !esPista(c);
+  const permitido = c => !excl.has(c.n);   // manda la lista (la pista viene marcada por defecto)
   function pintarExcl(Cs) {
     if (!Cs.length) return;
     if (!exclIni) { exclIni = true; if (!localStorage.getItem('f26_piExcl')) { Cs.forEach(c => { if (esPista(c) || (c.link && Cs.some(o => o.n !== c.n && o.link && Math.ceil(o.n / 2) === Math.ceil(c.n / 2) && esPista(o)))) excl.add(c.n); }); guardarExcl(); } }
@@ -92,27 +92,39 @@
   }
   function reglaEq(Cs) {
     if (!$('piEq').checked || !window.F26Escuchar) return false;
-    const zonas = F26Escuchar.zonas().filter(z => z.d > 4).sort((a, b) => b.d - a.d);
+    const zonas = F26Escuchar.zonas().filter(z => Math.abs(z.d) > 4).sort((a, b) => Math.abs(b.d) - Math.abs(a.d));
     const bal = window.F26Balance ? F26Balance.estado() : [];
+    const cubre = (c, z) => esPista(c) || (z.pref && z.pref.test(c.name) && (() => { const [lo, hi] = F26Escuchar.rangoDe(c.name); return z.fz >= lo && z.fz <= hi; })());
     for (const z of zonas) {
-      if (bal.some(b => !b.esRef && b.dif > 2 && z.pref && z.pref.test(b.name))) continue;   // primero el volumen (lo hace el balance)
-      const cand = Cs.filter(c => !c.mute && c.meter > -40 && libre(c.n) && permitido(c) && c.eqOn !== undefined && z.pref && z.pref.test(c.name))
-        .filter(c => { const [lo, hi] = F26Escuchar.rangoDe(c.name); return z.fz >= lo && z.fz <= hi; })
-        .sort((a, b) => b.meter - a.meter);
+      if (z.d > 0 && bal.some(b => !b.esRef && b.dif > 2 && b.tipo !== 'pista' && z.pref && z.pref.test(b.name))) continue;   // primero el volumen
+      const cand = Cs.filter(c => !c.mute && c.meter > -40 && libre(c.n) && permitido(c) && c.bands && cubre(c, z)).sort((a, b) => b.meter - a.meter);
       for (const c of cand) {
-        const acum = acumEq.get(c.n) || 0; if (acum <= -4 || !frio(c.n, 'eq', 20000)) continue;
-        const i = z.fz < 1000 ? 2 : 3, bd = c.bands[i - 1]; if (!bd || bd.g == null) continue;
-        const actual = U().eqDb(bd.g), nuevo = Math.max(-15, actual - 1), base = `line/ch${c.n}/eq`;
-        const cambios = [[`${base}/eqgain${i}`, U().inv2 ? (nuevo / 30 + 0.5) : 0]];
-        if (Math.abs(U().eqHz(bd.f) - z.fz) / z.fz > 0.15) cambios.push([`${base}/eqfreq${i}`, Math.log(z.fz / 36) / Math.log(500)]);
-        cambios.push([`${base}/eqbandon${i}`, 1], [`${base}/eqallon`, 1]);
-        if (hacer(c.n, cambios, `CH ${c.n} ${c.name}: EQ ${i === 2 ? 'L-Mid' : 'H-Mid'} ${U().fmtHz(z.fz)} ${actual.toFixed(1)} → ${nuevo.toFixed(1)} dB`, `${z.n} cargada +${z.d.toFixed(1)} dB`)) acumEq.set(c.n, acum - 1);
-        return true;
+        if (!frio(c.n, 'eq')) continue;
+        const base = `line/ch${c.n}/eq`;
+        if (z.d > 0) {
+          // sobra la zona: cortar 1 dB en la banda media más cercana
+          const acum = acumEq.get(c.n) || 0; if (acum <= -4) continue;
+          const i = z.fz < 120 ? 1 : z.fz < 1000 ? 2 : z.fz < 5000 ? 3 : 4, bd = c.bands[i - 1]; if (!bd || bd.g == null) continue;
+          const actual = U().eqDb(bd.g), nuevo = Math.max(-15, actual - 1);
+          const cambios = [[`${base}/eqgain${i}`, nuevo / 30 + 0.5]];
+          if (Math.abs(U().eqHz(bd.f) - z.fz) / z.fz > 0.15) cambios.push([`${base}/eqfreq${i}`, Math.log(z.fz / 36) / Math.log(500)]);
+          cambios.push([`${base}/eqbandon${i}`, 1], [`${base}/eqallon`, 1]);
+          frio(c.n, 'eq', 15000);
+          if (hacer(c.n, cambios, `CH ${c.n} ${c.name}: EQ ${['Low','L-Mid','H-Mid','High'][i - 1]} ${U().fmtHz(z.fz)} ${actual.toFixed(1)} → ${nuevo.toFixed(1)} dB`, `${z.n} cargada +${z.d.toFixed(1)} dB`)) acumEq.set(c.n, acum - 1);
+          return true;
+        } else {
+          // falta la zona: si este canal tiene un corte cerca, quitárselo de a 1 dB (sin pasar de 0)
+          const bands = c.bands.map((bd, k) => ({ bd, i: k + 1 })).filter(o => o.bd && o.bd.on && o.bd.f != null && o.bd.g != null && U().eqDb(o.bd.g) <= -1 && Math.abs(Math.log2(U().eqHz(o.bd.f) / z.fz)) < 1);
+          if (!bands.length || !c.eqOn) continue;
+          bands.sort((a, b) => U().eqDb(a.bd.g) - U().eqDb(b.bd.g));
+          const { bd, i } = bands[0], actual = U().eqDb(bd.g), nuevo = Math.min(0, actual + 1);
+          frio(c.n, 'eq', 15000);
+          return hacer(c.n, [[`${base}/eqgain${i}`, nuevo / 30 + 0.5]], `CH ${c.n} ${c.name}: EQ banda ${i} ${U().fmtHz(U().eqHz(bd.f))} ${actual.toFixed(1)} → ${nuevo.toFixed(1)} dB`, `falta ${z.n.toLowerCase()} (${z.d.toFixed(1)} dB) y ahí había un corte`);
+        }
       }
     }
     return false;
   }
-
   function tick() {
     if (!on) return;
     if (!C() || !C().activo()) { $('piEstado').textContent = 'esperando Control'; $('piEstado').className = 'pill err'; $('piPensando').textContent = 'Activa "Control de la consola" arriba y conecta la consola.'; return; }

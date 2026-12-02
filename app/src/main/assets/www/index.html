@@ -195,7 +195,7 @@
       <div style="margin:8px 0 0 26px;display:flex;flex-direction:column;gap:6px;font-size:13px">
         <label><input type="checkbox" id="piFad" checked> Balance de faders (máx. ±6 dB, pasos de 1 dB)</label>
         <label><input type="checkbox" id="piComp" checked> Compresores (umbral según el pico real)</label>
-        <label><input type="checkbox" id="piEq"> EQ de canales (cortes de 1 dB, máx. −4 dB)</label>
+        <label><input type="checkbox" id="piEq"> EQ de canales (pasos de 1 dB: corta donde sobra, máx. −4 dB; quita cortes donde falta)</label>
       </div>
     </div>
     <div style="margin-top:10px"><b style="font-size:13px">Canales que el piloto NO toca</b>
@@ -206,8 +206,8 @@
   </div>
   <div class="card"><b>Bitácora</b><div id="piLog" style="font-size:12px;margin-top:6px;max-height:320px;overflow:auto"></div></div>
   <div class="card"><b>Qué hace y qué no</b><div class="hint" style="font-size:13px;line-height:1.5;margin-top:4px">
-    Prioridad: 1) compresores que no comprimen o aplastan · 2) instrumentos fuera de balance respecto a la voz · 3) zonas de frecuencia cargadas por un canal (si el EQ está permitido).<br>
-    <b>Nunca</b> toca: mutes, la voz de referencia, la pista, el Main ni los monitores. El feedback lo maneja la pestaña Escuchar.<br>
+    Prioridad: 1) compresores que no comprimen o aplastan · 2) instrumentos fuera de balance respecto a la voz · 3) EQ: corta zonas cargadas y quita cortes donde falta (si el EQ está permitido).<br>
+    <b>Nunca</b> toca: mutes, la voz de referencia, los canales marcados abajo (la pista viene marcada; desmárcala para probar con música), el Main, el GEQ ni los monitores. El feedback lo maneja la pestaña Escuchar.<br>
     Necesita: Control activado, consola conectada y la banda tocando. Para EQ también necesita la pestaña Escuchar escuchando.</div></div>
 </section>
 <section id="panelBalance" hidden style="padding:12px">
