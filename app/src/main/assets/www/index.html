@@ -99,7 +99,7 @@ const DIAG=[]; const t0=Date.now();
 function dlog(m){ const l=`${((Date.now()-t0)/1000).toFixed(1).padStart(6)}s  ${m}`; DIAG.push(l); if(DIAG.length>80) DIAG.shift(); const el=document.getElementById('diag'); if(el) el.textContent=DIAG.slice(-25).join('\n'); }
 window.onerror=(msg,src,line)=>{ dlog('ERROR JS: '+msg+' (línea '+line+')'); };
 window.addEventListener('unhandledrejection',e=>dlog('ERROR promesa: '+(e.reason&&e.reason.message||e.reason)));
-['warn','error'].forEach(k=>{ const o=console[k]; console[k]=(...a)=>{ try{ dlog(k+': '+a.map(x=>typeof x==='string'?x:(x&&x.message)||JSON.stringify(x)).join(' ').slice(0,160)); }catch(e){} o.apply(console,a); }; });
+const visto={}; ['warn','error'].forEach(k=>{ const o=console[k]; console[k]=(...a)=>{ try{ const t0s=String(a[0]); if(/Unhandled message code/.test(t0s)){ if(visto[t0s]) return; visto[t0s]=1; } dlog(k+': '+a.map(x=>typeof x==='string'?x:(x&&x.message)||JSON.stringify(x)).join(' ').slice(0,160)); }catch(e){} o.apply(console,a); }; });
 if (window.NativeNet){
   const N=window.NativeNet, w={};
   w.tcpConnect=(id,h,p)=>{ dlog(`TCP #${id} conectando a ${h}:${p}`); return N.tcpConnect(id,h,p); };
