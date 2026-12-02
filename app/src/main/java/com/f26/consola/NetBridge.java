@@ -28,6 +28,8 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 /**
  * Puente de red para la página: TCP (control UCNet) y UDP (búsqueda + medidores).
@@ -193,6 +195,53 @@ public class NetBridge {
         } catch (Exception e) {
             return "";
         }
+    }
+
+    /**
+     * Guarda un .zip (con un archivo de texto adentro) en Descargas/F26-Consola.
+     * Devuelve el content:// del archivo para poder compartirlo, o "" si falla.
+     */
+    @JavascriptInterface
+    public String saveZip(String zipName, String entryName, String text) {
+        if (Build.VERSION.SDK_INT < 29) return "";
+        try {
+            ContentResolver cr = act.getContentResolver();
+            ContentValues v = new ContentValues();
+            v.put(MediaStore.MediaColumns.DISPLAY_NAME, zipName);
+            v.put(MediaStore.MediaColumns.MIME_TYPE, "application/zip");
+            v.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/F26-Consola");
+            Uri uri = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+            if (uri == null) return "";
+            try (OutputStream o = cr.openOutputStream(uri)) {
+                if (o == null) return "";
+                ZipOutputStream z = new ZipOutputStream(o);
+                z.putNextEntry(new ZipEntry(entryName));
+                z.write(text.getBytes(StandardCharsets.UTF_8));
+                z.closeEntry();
+                z.finish();
+                z.flush();
+            }
+            return uri.toString();
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /** Comparte un archivo guardado (content://) por el menú de Android. */
+    @JavascriptInterface
+    public boolean shareUri(final String uriStr, final String title) {
+        if (uriStr == null || uriStr.isEmpty()) return false;
+        act.runOnUiThread(() -> {
+            try {
+                Intent i = new Intent(Intent.ACTION_SEND);
+                i.setType("application/zip");
+                i.putExtra(Intent.EXTRA_STREAM, Uri.parse(uriStr));
+                i.putExtra(Intent.EXTRA_SUBJECT, title);
+                i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                act.startActivity(Intent.createChooser(i, title));
+            } catch (Exception ignored) { }
+        });
+        return true;
     }
 
     /** Abre el menú de compartir de Android (WhatsApp, Drive, correo…). */

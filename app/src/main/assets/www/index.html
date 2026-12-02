@@ -84,7 +84,7 @@
     <h3>Registro de canales</h3>
     <input id="nota" placeholder="Nota (ej. Ensayo Proa Naval — salón)">
     <button id="save">Guardar registro ahora</button>
-    <div class="hint">Guarda nombres, faders, mutes, ganancia, 48V y HPF. El volcado completo de la consola (EQ, compresor, envíos) se guarda en <b>Descargas/F26-Consola</b>.</div>
+    <div class="hint">Guarda nombres, faders, mutes, ganancia, 48V y HPF. El volcado completo de la consola (EQ, compresor, envíos) se guarda como <b>.zip</b> en <b>Descargas/F26-Consola</b> y se abre el menú para enviarlo.</div>
     <div class="reg" id="reg"></div>
     <h3 style="margin-top:16px">Diagnóstico</h3>
     <pre id="diag" style="max-height:220px;white-space:pre-wrap">—</pre>
@@ -108,6 +108,7 @@ if (window.NativeNet){
   w.udpBind=(id,p)=>{ const r=N.udpBind(id,p); dlog(`UDP #${id} puerto ${p} -> ${r}`); return r; };
   w.udpSend=(...a)=>N.udpSend(...a); w.udpClose=(id)=>N.udpClose(id);
   w.saveFile=(a,b)=>N.saveFile(a,b); w.share=(a,b)=>N.share(a,b);
+  if (N.saveZip) w.saveZip=(a,b,c)=>N.saveZip(a,b,c); if (N.shareUri) w.shareUri=(u,t)=>N.shareUri(u,t);
   window.NativeNet=w;
 }
 </script>
@@ -298,8 +299,16 @@ function guardar(){
     let completo = null;
     try { const d = client.dumpState(); const pick = o => o && typeof o === 'object' ? { line:o.line, main:o.main, aux:o.aux, fxreturn:o.fxreturn } : null;
           completo = { internal: pick(d.internal), cache: pick(d.cache) }; } catch(e){ completo = { error: e.message }; }
-    const ruta = NativeNet.saveFile(`F26_${id}.json`, JSON.stringify({ ...r, completo }, null, 1));
-    msg += ruta ? ` · completo en ${ruta}` : ' (no pude escribir el archivo completo)';
+    const texto = JSON.stringify({ ...r, completo }, null, 1);
+    let uri = '';
+    try { uri = NativeNet.saveZip ? NativeNet.saveZip(`F26_${id}.zip`, `F26_${id}.json`, texto) : ''; } catch(e){ dlog('zip: '+e.message); }
+    if (!uri){ const ruta = NativeNet.saveFile(`F26_${id}.json`, texto); msg += ruta ? ` · en ${ruta}` : ' (no pude escribir el archivo)'; }
+    else {
+      r.uri = uri; const l2 = leer(); if (l2[0] && l2[0].id === id){ l2[0].uri = uri; escribir(l2); }
+      msg += ` · F26_${id}.zip en Descargas/F26-Consola`;
+      NativeNet.shareUri(uri, 'Registro F-26 Consola');
+    }
+    abierto = id;
   }
   $('nota').value = ''; listar(); toast(msg);
 }
@@ -314,10 +323,12 @@ function listar(){
     d.onclick = () => { abierto = abierto === r.id ? null : r.id; listar(); };
     if (abierto === r.id){
       const pre = document.createElement('pre'); pre.textContent = resumenTexto(r); d.appendChild(pre);
-      const b1 = document.createElement('button'); b1.className='mini'; b1.textContent='Compartir';
+      const b1 = document.createElement('button'); b1.className='mini'; b1.textContent='Compartir resumen';
       b1.onclick = e => { e.stopPropagation(); NATIVE ? NativeNet.share('Registro F-26 Consola', resumenTexto(r)) : navigator.clipboard?.writeText(resumenTexto(r)).then(()=>toast('Copiado')); };
       const b2 = document.createElement('button'); b2.className='mini sec'; b2.textContent='Borrar';
       b2.onclick = e => { e.stopPropagation(); if (confirm('¿Borrar este registro?')){ escribir(leer().filter(x=>x.id!==r.id)); abierto=null; listar(); } };
+      if (r.uri && NATIVE && NativeNet.shareUri){ const b3=document.createElement('button'); b3.className='mini'; b3.textContent='Enviar archivo .zip';
+        b3.onclick = e => { e.stopPropagation(); NativeNet.shareUri(r.uri, 'Registro F-26 Consola'); }; d.appendChild(b3); }
       d.appendChild(b1); d.appendChild(b2);
     }
     el.appendChild(d);
