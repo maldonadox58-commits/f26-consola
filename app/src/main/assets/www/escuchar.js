@@ -397,5 +397,15 @@
       requestAnimationFrame(dibujar);
     },
     parar, iniciar, capturando: () => activo,
+    zonas() {
+      if (!activo || nivelRMS < -50 || bandsSlow.some(v => v < -99)) return [];
+      const ref = b => -1.5 * Math.log2(ISO[b] / 1000);
+      const idx = ISO.map((f, b) => b).filter(b => ISO[b] >= 31.5 && ISO[b] <= 12500);
+      const off = idx.reduce((s, b) => s + (bandsSlow[b] - ref(b)), 0) / idx.length;
+      const dev = b => bandsSlow[b] - ref(b) - off;
+      return ZONAS.map(z => { const bs = idx.filter(b => ISO[b] >= z.lo && ISO[b] <= z.hi); const d = bs.reduce((s, b) => s + dev(b), 0) / bs.length;
+        const peor = bs.reduce((a, b) => dev(b) > dev(a) ? b : a); return { n: z.n, pref: z.pref, d, fz: ISO[peor] }; });
+    },
+    rangoDe,
   };
 })();

@@ -84,7 +84,8 @@
   table.eq tr.off td{color:#555}
   canvas.eqc{width:100%;height:170px;background:#07080a;border-radius:10px;display:block}
   .tabs{display:flex;gap:6px;padding:10px 12px 0}
-  .tabs button{width:auto;margin:0;flex:1;background:#1b1f25;color:var(--dim)}
+  .tabs{overflow-x:auto}
+  .tabs button{width:auto;margin:0;flex:1 0 auto;padding:10px 14px;background:#1b1f25;color:var(--dim)}
   .tabs button.on{background:var(--acc);color:#111}
   #panelEscuchar{padding:12px}
   .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px}
@@ -150,7 +151,7 @@
     <span class="ctlon">🔓 CONTROL ACTIVADO</span>
     <button id="undoBtn" class="sec">Deshacer</button></div>
 </header>
-<div class="tabs"><button id="tabConsola" class="on">Consola</button><button id="tabEscuchar">Escuchar</button><button id="tabFase">Fase</button><button id="tabBalance">Balance</button></div>
+<div class="tabs"><button id="tabConsola" class="on">Consola</button><button id="tabEscuchar">Escuchar</button><button id="tabFase">Fase</button><button id="tabBalance">Balance</button><button id="tabPiloto">Piloto</button></div>
 <section id="panelEscuchar" hidden>
   <div class="card">
     <div class="row"><b style="font-size:15px">Escuchar la mezcla</b><span id="esEstado" class="pill">detenido</span></div>
@@ -183,6 +184,29 @@
     <div class="row" style="margin-top:8px"><button id="esAnalizar">Analizar</button><button id="esAuto15" class="sec">Medir 15 s y ajustar solo</button></div>
     <div id="esDiag"><div class="hint">Toca <b>Escuchar</b> con la banda tocando, espera 10–20 s y luego <b>Analizar mezcla</b>. Las sugerencias cruzan lo que se oye con los nombres, medidores y EQ de la consola.</div></div>
   </div>
+</section>
+<section id="panelPiloto" hidden style="padding:12px">
+  <div class="card">
+    <div class="row"><b style="font-size:15px">Piloto automático</b><span id="piEstado" class="pill">apagado</span></div>
+    <div class="hint" style="margin-top:4px">Junta lo que la app sabe (consola, medidores, lo que escucha) y ajusta la mezcla <b>de a poco</b>, un cambio a la vez, con topes. Si tú mueves un canal, el piloto lo deja en paz un minuto.</div>
+    <div class="autobox">
+      <label><input type="checkbox" id="piOn"> <b>Activar piloto</b></label>
+      <div class="row" style="margin:8px 0 0 26px"><select id="piModo"><option value="sugerir">Solo sugerir (yo confirmo)</option><option value="auto">Automático (aplica solo)</option></select></div>
+      <div style="margin:8px 0 0 26px;display:flex;flex-direction:column;gap:6px;font-size:13px">
+        <label><input type="checkbox" id="piFad" checked> Balance de faders (máx. ±6 dB, pasos de 1 dB)</label>
+        <label><input type="checkbox" id="piComp" checked> Compresores (umbral según el pico real)</label>
+        <label><input type="checkbox" id="piEq"> EQ de canales (cortes de 1 dB, máx. −4 dB)</label>
+      </div>
+    </div>
+    <div class="row" style="margin-top:8px"><button id="piVolver" class="sec">Volver al punto de partida</button></div>
+    <div id="piPensando" class="hint" style="margin-top:8px"></div>
+    <div id="piSug"></div>
+  </div>
+  <div class="card"><b>Bitácora</b><div id="piLog" style="font-size:12px;margin-top:6px;max-height:320px;overflow:auto"></div></div>
+  <div class="card"><b>Qué hace y qué no</b><div class="hint" style="font-size:13px;line-height:1.5;margin-top:4px">
+    Prioridad: 1) compresores que no comprimen o aplastan · 2) instrumentos fuera de balance respecto a la voz · 3) zonas de frecuencia cargadas por un canal (si el EQ está permitido).<br>
+    <b>Nunca</b> toca: mutes, la voz de referencia, la pista, el Main ni los monitores. El feedback lo maneja la pestaña Escuchar.<br>
+    Necesita: Control activado, consola conectada y la banda tocando. Para EQ también necesita la pestaña Escuchar escuchando.</div></div>
 </section>
 <section id="panelBalance" hidden style="padding:12px">
   <div class="card">
@@ -281,6 +305,7 @@ if (window.NativeNet){
 <script src="escuchar.js"></script>
 <script src="medir.js"></script>
 <script src="balance.js"></script>
+<script src="piloto.js"></script>
 <script>
 (function(){ const f=window.__f26onTcp; let rx=0, nrx=0;
   window.__f26onTcp=(id,ev,p)=>{ if(ev==='data'){ rx+=Math.round(p.length*3/4); nrx++; if(nrx<=40) dlog(`TCP #${id} recibí ${Math.round(p.length*3/4)} bytes (total ${rx})`); } else dlog(`TCP #${id} ${ev}${p?': '+p:''}`); return f(id,ev,p); };
@@ -530,7 +555,7 @@ $('ctlSw').onchange = e => {
   dlog('control ' + (control ? 'ACTIVADO' : 'desactivado'));
   if (abiertoCh) pintarCanal();
 };
-window.F26Control = { cambiar, grupo, activo: () => control && !!client, inv };
+window.F26Control = { cambiar, grupo, activo: () => control && !!client, inv, leer: k => rawActual(k) };
 
 // ---------- Detalle de canal ----------
 let abiertoCh = null;
@@ -612,6 +637,7 @@ function cortarEn(n, hz, db){ const c = state.channels[n-1]; const i = hz < 1000
   return F26Control.grupo(cambios, `CH ${n} ${c.name}: ${i===2?'L-Mid':'H-Mid'} ${fmtHz(hz)} ${sgn(actual+db)} dB`); }
 window.F26Control.cortarEn = cortarEn;
 window.F26Control.fader = (n, d) => ajFader(n, d);
+window.F26Util = { faderToDb, curve, compThr: v => compThr(v), compRat: v => compRat(v), compGain: v => compGain(v), inv2, eqHz, eqDb, picoCanal: c => picoCanal(c), fmtHz };
 
 // ---------- GEQ (31 bandas, ±12 dB) · Main = GEQ 7+8 · mezclas 1–6 = GEQ 1–6 ----------
 const geqDb = v => (v - 0.5) * 24, geqInv = db => Math.max(0, Math.min(1, db / 24 + 0.5));
@@ -761,9 +787,9 @@ function compararRegs(A, B){
 // ---------- Pestañas y puente para Escuchar ----------
 window.F26 = { canales: () => state.channels.map(c => ({ ...c, hz: eqHz, db: eqDb, hpfHz: c.hpf > 0.001 ? hpfHz(c.hpf) : 0 })) };
 function tab(n){ if (n !== 'c'){ $('sheet').hidden = true; abiertoCh = null; }
-  [['c','tabConsola','panelConsola'],['e','tabEscuchar','panelEscuchar'],['f','tabFase','panelFase'],['b','tabBalance','panelBalance']].forEach(([k,t,p]) => { $(t).classList.toggle('on', n===k); $(p).hidden = n!==k; }); }
-$('tabConsola').onclick = () => tab('c'); $('tabEscuchar').onclick = () => tab('e'); $('tabFase').onclick = () => tab('f'); $('tabBalance').onclick = () => tab('b');
-F26Escuchar.init(); F26Fase.init(); F26Balance.init();
+  [['c','tabConsola','panelConsola'],['e','tabEscuchar','panelEscuchar'],['f','tabFase','panelFase'],['b','tabBalance','panelBalance'],['p','tabPiloto','panelPiloto']].forEach(([k,t,p]) => { $(t).classList.toggle('on', n===k); $(p).hidden = n!==k; }); }
+$('tabConsola').onclick = () => tab('c'); $('tabEscuchar').onclick = () => tab('e'); $('tabFase').onclick = () => tab('f'); $('tabBalance').onclick = () => tab('b'); $('tabPiloto').onclick = () => tab('p');
+F26Escuchar.init(); F26Fase.init(); F26Balance.init(); F26Piloto.init();
 
 // ---------- Inicio ----------
 try { $('ip').value = localStorage.getItem('f26c_ip') || ''; } catch(e){}
