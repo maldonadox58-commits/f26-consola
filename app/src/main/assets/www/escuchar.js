@@ -40,7 +40,7 @@
   let bandsFast = new Float32Array(ISO.length).fill(-100);
   let bandsSlow = new Float32Array(ISO.length).fill(-100);
   let bandsPeak = new Float32Array(ISO.length).fill(-100);
-  let longSum = new Float64Array(ISO.length), longCount = 0;  // promedio largo para el diagnóstico
+  let longSum = new Float64Array(ISO.length), longCount = 0, longRms = 0;  // promedio largo para el diagnóstico
   let activo = false, ultimoAnalisis = 0, nivelRMS = -100;
   // LUFS (filtro K aproximado: shelf +4 dB @1.5 kHz + HPF 38 Hz), por bloques de 100 ms
   let kState = null, blk = [], lufsM = -70, lufsS = -70, lufsI = [];
@@ -115,7 +115,7 @@
       bandsPeak[b] = Math.max(db, bandsPeak[b] - 0.15);
       if (db > -80) { longSum[b] += Math.pow(10, db / 10); }
     }
-    if (nivelRMS > -60) longCount++;
+    if (nivelRMS > -70) { longCount++; longRms += nivelRMS; }
     detectarFeedback(mag, df);
   }
 
@@ -210,19 +210,24 @@
     const idx = ISO.map((f, b) => b).filter(b => ISO[b] >= 31.5 && ISO[b] <= 12500);
     const off = idx.reduce((s, b) => s + (prom[b] - ref(b)), 0) / idx.length;
     const dev = b => prom[b] - ref(b) - off;
-    const C = window.F26 && window.F26.canales ? window.F26.canales() : [];
+    const C0 = window.F26 && window.F26.canales ? window.F26.canales() : [];
+    const esPista = c => /m[uú]sic|pista|track/i.test(c.name) || (c.link && C0.some(o => o.link && Math.ceil(o.n / 2) === Math.ceil(c.n / 2) && /m[uú]sic|pista|track/i.test(o.name)));
+    const C = C0.map(c => ({ ...c, pista: esPista(c) }));
+    const nivelProm = longRms / Math.max(1, longCount);
+    const avisoNivel = nivelProm < -45 ? `<div class="zona bajo"><b>⚠ Nivel muy bajo (${nivelProm.toFixed(0)} dBFS)</b><div>Sube la ganancia de la UMC o acerca el micrófono. Con poca señal, los agudos se pierden en el ruido de fondo y el diagnóstico de brillo no es confiable.</div></div>` : '';
     let html = '', hall = 0;
     for (const z of ZONAS) {
       const bs = idx.filter(b => ISO[b] >= z.lo && ISO[b] <= z.hi);
       const d = bs.reduce((s, b) => s + dev(b), 0) / bs.length;
       if (Math.abs(d) < 3) continue;
+      if (d < 0 && z.lo >= 6000 && nivelProm < -45) continue;
       hall++;
       const peor = bs.reduce((a, b) => (d > 0 ? dev(b) > dev(a) : dev(b) < dev(a)) ? b : a);
       const fz = ISO[peor];
       let sug = '';
       if (d > 0 && C.length) {
         // canales que suenan ahora, cuyo rango cubre la zona y que no tienen corte ya cerca de esa frecuencia
-        const cand = C.filter(c => !c.mute && c.meter > -45).filter(c => { const [lo, hi] = rangoDe(c.name); return fz >= lo && fz <= hi && !/m[uú]sic|pista/i.test(c.name); })
+        const cand = C.filter(c => !c.mute && c.meter > -45).filter(c => { const [lo, hi] = rangoDe(c.name); return fz >= lo && fz <= hi && !c.pista; })
           .map(c => { const corte = (c.eqOn ? c.bands : []).some(bb => bb.on && bb.f != null && Math.abs(Math.log2(c.hz(bb.f) / fz)) < 0.5 && c.db(bb.g) <= -2);
                       const hpfAlto = c.hpf > 0.001 && c.hpfHz > fz; return { c, corte, hpfAlto }; })
           .filter(o => !o.corte && !o.hpfAlto).map(o => ({ ...o, score: o.c.meter + (z.pref && z.pref.test(o.c.name) ? 12 : 0) })).sort((a, b) => b.score - a.score).slice(0, 3);
@@ -232,7 +237,7 @@
       html += `<div class="zona ${d > 0 ? 'alto' : 'bajo'}"><b>${z.n}: ${d > 0 ? '+' : '−'}${Math.abs(d).toFixed(1)} dB</b> <span>(peor en ${fmtF(fz)})</span><div>${d > 0 ? z.msgAlto : z.msgBajo}</div>${sug}</div>`;
     }
     if (!hall) html = '<div class="zona ok"><b>Balance tonal dentro de ±3 dB.</b><div>No se ve ninguna zona fuera de lugar respecto a la curva de referencia.</div></div>';
-    $('esDiag').innerHTML = html + `<div class="hint">Basado en ${Math.round(longCount * 2048 / sr)} s de audio. Curva de referencia: caída suave de 1.5 dB por octava. Las sugerencias usan los nombres, medidores y EQ actuales de la consola.</div>`;
+    $('esDiag').innerHTML = avisoNivel + html + `<div class="hint">Basado en ${Math.round(longCount * 2048 / sr)} s de audio. Curva de referencia: caída suave de 1.5 dB por octava. Las sugerencias usan los nombres, medidores y EQ actuales de la consola.</div>`;
   }
 
   // ---------- Controles ----------
@@ -248,7 +253,7 @@
     activo = true; reset(); setEstado('escuchando'); $('esBtn').textContent = 'Parar';
   }
   function parar() { if (NA) NA.stop(); activo = false; setEstado('detenido'); $('esBtn').textContent = 'Escuchar'; }
-  function reset() { bandsPeak.fill(-100); bandsSlow.fill(-100); longSum = new Float64Array(ISO.length); longCount = 0; lufsI = []; fbCand.clear(); alertas = []; }
+  function reset() { bandsPeak.fill(-100); bandsSlow.fill(-100); longSum = new Float64Array(ISO.length); longCount = 0; longRms = 0; lufsI = []; fbCand.clear(); alertas = []; }
 
   document.addEventListener('DOMContentLoaded', () => {});
   window.F26Escuchar = {

@@ -250,6 +250,7 @@ function readChannels(){
     ch.comp = !!num(g(`${b}/comp/on`));
     ch.lim = !!num(g(`${b}/limit/limiteron`));
     ch.gate = !!num(g(`${b}/gate/on`));
+    ch.link = !!num(g(`${b}/link`));
   }
   const mv = num(g('main/ch1/volume')); if (mv != null) state.main.volume = mv;
   state.main.mute = !!num(g('main/ch1/mute'));
