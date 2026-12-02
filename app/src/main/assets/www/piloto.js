@@ -56,23 +56,27 @@
   }
 
   // ---------- Reglas ----------
+  // Compresor: la app decide todo según el instrumento (lo enciende, ratio, umbral según el pico real y ganancia de salida)
+  const PRESET = [[/cant|voz|vox|coro|lead|domingo/i, 3, 4], [/baj|bass/i, 4, 5], [/trump|tromp|sax|trom?bon|metal/i, 3, 3],
+    [/conga|quinto|duo|tumba|bong|timbal|tambora|g[uü]ira|perc|bombo|kick/i, 4, 3], [/piano|teclado|key/i, 2, 2]];
   function reglaCompresor(Cs) {
     if (!$('piComp').checked) return false;
     for (const c of Cs) {
-      const k = c.cmp; if (!c.comp || !k || k.modelo !== 'std' || k.thr == null || c.mute || !libre(c.n) || !permitido(c) || compHecho.has(c.n)) continue;
-      if (parejas(Cs).some(([x, y]) => (x.n === c.n || y.n === c.n) && (esPista(x) || esPista(y)))) continue;   // la pista ya viene mezclada y comprimida: no tocarle el compresor
+      const k = c.cmp; if (!k || k.modelo !== 'std' || k.thr == null || c.mute || !(c.meter > -45) || !libre(c.n) || !permitido(c)) continue;
+      if (parejas(Cs).some(([x, y]) => (x.n === c.n || y.n === c.n) && (esPista(x) || esPista(y)))) continue;   // la pista ya viene mezclada y comprimida
       const pico = U().picoCanal(c); if (pico == null) continue;
-      const thr = U().compThr(k.thr), r = U().compRat(k.ratio), gr = pico > thr ? (pico - thr) * (1 - 1 / r) : 0;
-      const obj = /cant|voz|coro|domingo/i.test(c.name) ? 4 : /baj|bass/i.test(c.name) ? 5 : 3;
-      if ((gr < 0.5 && thr > -2) || gr > 10) {
-        if (!frio(c.n, 'comp', 30000)) continue;
-        const rDef = /baj|bass/i.test(c.name) ? 4 : 3, rs = (r < 1.5 || r > 6) ? rDef : r, nThr = Math.max(-56, Math.min(0, pico - obj / (1 - 1 / rs)));
-        const gn = U().compGain(k.gain), nGn = Math.max(0, Math.min(28, gn + (obj - gr) * 0.5));
-        const b = `line/ch${c.n}/comp`;
-        compHecho.add(c.n);
-        return hacer(c.n, [[`${b}/threshold`, U().inv2.thr(nThr)], [`${b}/ratio`, U().inv2.ratio(rs)], [`${b}/gain`, U().inv2.gain(nGn)]],
-          `CH ${c.n} ${c.name}: compresor umbral ${thr.toFixed(0)} → ${nThr.toFixed(0)} dB`, gr < 0.5 ? 'no estaba comprimiendo' : `comprimía ≈${gr.toFixed(0)} dB`);
-      }
+      const p = PRESET.find(([re]) => re.test(c.name)) || [null, 3, 3], rs = p[1], obj = p[2];
+      const thr = U().compThr(k.thr), r = U().compRat(k.ratio), gr = c.comp && pico > thr ? (pico - thr) * (1 - 1 / r) : 0;
+      const bien = c.comp && Math.abs(r - rs) < 0.6 && gr >= obj - 2 && gr <= obj + 3;
+      if (bien || !frio(c.n, 'comp')) continue;
+      frio(c.n, 'comp', 45000);
+      const nThr = Math.max(-56, Math.min(0, pico - obj / (1 - 1 / rs)));
+      const nGn = Math.max(0, Math.min(28, Math.round(obj * 0.6 * 2) / 2));   // compensa más o menos lo que comprime
+      const b = `line/ch${c.n}/comp`;
+      const cambios = [[`${b}/threshold`, U().inv2.thr(nThr)], [`${b}/ratio`, U().inv2.ratio(rs)], [`${b}/gain`, U().inv2.gain(nGn)]];
+      if (!c.comp) cambios.unshift([`${b}/on`, 1]);
+      return hacer(c.n, cambios, `CH ${c.n} ${c.name}: compresor ${c.comp ? '' : 'ENCENDIDO · '}umbral ${nThr.toFixed(0)} dB · ${rs}:1 · salida +${nGn} dB`,
+        !c.comp ? 'estaba apagado' : gr < obj - 2 ? `casi no comprimía (≈${gr.toFixed(0)} dB, quiero ≈${obj})` : gr > obj + 3 ? `aplastaba ≈${gr.toFixed(0)} dB (quiero ≈${obj})` : `ratio ${r.toFixed(1)}:1 → ${rs}:1 para ${c.name}`);
     }
     return false;
   }
