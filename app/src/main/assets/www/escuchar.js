@@ -108,7 +108,11 @@
     // Bandas 1/3 oct
     for (let b = 0; b < ISO.length; b++) {
       const lo = ISO[b] / Math.pow(2, 1 / 6), hi = ISO[b] * Math.pow(2, 1 / 6);
-      let s = 0; for (let k = Math.max(1, Math.floor(lo / df)); k <= Math.min(half - 1, Math.ceil(hi / df)); k++) s += mag[k];
+      // suma ponderada por la fracción de cada bin que cae dentro de la banda (exacto también en graves)
+      let s = 0; for (let k = Math.max(1, Math.floor(lo / df)); k <= Math.min(half - 1, Math.ceil(hi / df)); k++) {
+        const a = Math.max(lo, (k - 0.5) * df), z = Math.min(hi, (k + 0.5) * df);
+        if (z > a) s += mag[k] * (z - a) / df; }
+      s *= 0.667; // corrección de la ventana Hann (ancho de ruido 1.5 bins)
       const db = 10 * Math.log10(s + 1e-12);
       bandsFast[b] = db;
       bandsSlow[b] = bandsSlow[b] < -99 ? db : bandsSlow[b] * 0.9 + db * 0.1;
@@ -240,6 +244,34 @@
     $('esDiag').innerHTML = avisoNivel + html + `<div class="hint">Basado en ${Math.round(longCount * 2048 / sr)} s de audio. Curva de referencia: caída suave de 1.5 dB por octava. Las sugerencias usan los nombres, medidores y EQ actuales de la consola.</div>`;
   }
 
+  // ---------- Ruido rosa: medir el sistema contra una curva plana ----------
+  function medirRosa() {
+    if (longCount < 40) { $('esDiag').innerHTML = '<div class="hint">Pon ruido rosa por el sistema a nivel de show, deja escuchar al menos 10 segundos y vuelve a tocar <b>Analizar</b>. Pon el micrófono donde está el público, apuntando a las bocinas.</div>'; return; }
+    const prom = Array.from(longSum, s => 10 * Math.log10(s / longCount + 1e-14));
+    const nivelProm = longRms / Math.max(1, longCount);
+    const usar = ISO.map((f, b) => b).filter(b => ISO[b] >= 40 && ISO[b] <= 16000);
+    // Referencia plana alineada al promedio de 200 Hz–4 kHz (zona más estable del micrófono)
+    const centro = usar.filter(b => ISO[b] >= 200 && ISO[b] <= 4000);
+    const off = centro.reduce((a, b) => a + prom[b], 0) / centro.length;
+    const dev = prom.map(v => v - off);
+    // Suavizado de 3 bandas para no corregir picos de un solo tercio (el micrófono y el cuarto los exageran)
+    const suav = b => { const vs = [b - 1, b, b + 1].filter(k => usar.includes(k)).map(k => dev[k]); return vs.reduce((a, c) => a + c, 0) / vs.length; };
+    let filas = '', cambios = 0;
+    for (const b of usar) {
+      const d = dev[b], ds = suav(b);
+      let corr = 0;
+      if (Math.abs(ds) >= 2) corr = Math.max(-6, Math.min(3, -ds));          // cortar hasta 6 dB, subir máximo 3 dB
+      if (ISO[b] < 63 && corr > 0) corr = 0;                                   // no subir sub-graves con GEQ
+      corr = Math.round(corr * 2) / 2;
+      if (corr) cambios++;
+      filas += `<tr><td>${fmtF(ISO[b])}</td><td>${d >= 0 ? '+' : '−'}${Math.abs(d).toFixed(1)}</td><td class="${corr < 0 ? 'cut' : corr > 0 ? 'boost' : ''}">${corr ? (corr > 0 ? '+' : '−') + Math.abs(corr).toFixed(1) + ' dB' : '—'}</td></tr>`;
+    }
+    const aviso = nivelProm < -45 ? `<div class="zona bajo"><b>⚠ Nivel muy bajo (${nivelProm.toFixed(0)} dBFS)</b><div>Sube el ruido rosa o la ganancia de la UMC hasta que el RMS esté entre −30 y −20 dBFS; si no, los agudos se confunden con el ruido de fondo.</div></div>` : '';
+    $('esDiag').innerHTML = aviso + `<div class="zona ${cambios ? 'alto' : 'ok'}"><b>Respuesta del sistema con ruido rosa</b><div>${cambios ? cambios + ' bandas fuera de ±2 dB. Corrección sugerida para el <b>GEQ del Main</b>:' : 'El sistema está dentro de ±2 dB: no hace falta corregir el GEQ.'}</div></div>`
+      + `<table class="geq"><tr><th>Banda</th><th>Medido (dB)</th><th>GEQ sugerido</th></tr>${filas}</table>`
+      + `<div class="hint">Basado en ${Math.round(longCount * 2048 / sr)} s. Referencia plana alineada al promedio de 200 Hz–4 kHz. Cortes máximos de 6 dB y subidas máximas de 3 dB; en graves no sube nada. Mide en 2 o 3 puntos del público antes de aplicar: si una banda solo sale mal en un punto, es el cuarto y no el sistema.</div>`;
+  }
+
   // ---------- Controles ----------
   function iniciar() {
     if (!NA) { setEstado('Abre la APK para escuchar', true); return; }
@@ -261,7 +293,8 @@
       $('esBtn').onclick = () => activo ? parar() : iniciar();
       $('esCanal').onchange = e => { canal = parseInt(e.target.value); reset(); };
       $('esReset').onclick = reset;
-      $('esAnalizar').onclick = diagnosticar;
+      $('esAnalizar').onclick = () => ($('esModo').value === 'rosa' ? medirRosa() : diagnosticar());
+      $('esModo').onchange = () => { $('esDiag').innerHTML = '<div class="hint">' + ($('esModo').value === 'rosa' ? 'Pon ruido rosa por el sistema, toca <b>Reiniciar</b>, espera 10–20 s y toca <b>Analizar</b>.' : 'Deja escuchar la mezcla 10–20 s y toca <b>Analizar</b>.') + '</div>'; };
       requestAnimationFrame(dibujar);
     },
     parar,

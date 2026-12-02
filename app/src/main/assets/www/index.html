@@ -100,6 +100,11 @@
   .zona.alto{border-color:#ef8b4b}.zona.bajo{border-color:#4b9bef}.zona.ok{border-color:var(--ok)}
   .zona span{color:var(--dim);font-size:12px}
   .zona .sug{color:#ffd58a;margin-top:4px}
+  table.geq{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums;margin-top:8px}
+  table.geq td,table.geq th{padding:3px 4px;text-align:right;border-top:1px solid var(--line)}
+  table.geq th{color:var(--dim);font-weight:600}
+  table.geq td:first-child,table.geq th:first-child{text-align:left}
+  .cut{color:#ff9b7a;font-weight:700}.boost{color:#7ac4ff;font-weight:700}
   .nonative{background:#3a2a0a;color:#ffd58a;font-size:12px;padding:8px 12px}
   @media (max-width:820px){ main{flex-direction:column} aside{width:100%;flex-basis:auto} }
 </style>
@@ -138,7 +143,9 @@
     <div class="fb" id="esFb" hidden></div>
   </div>
   <div class="card">
-    <div class="row"><b style="font-size:15px">Diagnóstico de la mezcla</b><button id="esAnalizar" style="margin-left:auto">Analizar mezcla</button></div>
+    <div class="row"><b style="font-size:15px">Diagnóstico</b>
+      <select id="esModo" style="flex:1"><option value="mezcla">Mezcla (música / banda)</option><option value="rosa">Ruido rosa (medir el sistema)</option></select></div>
+    <div class="row" style="margin-top:8px"><button id="esAnalizar">Analizar</button></div>
     <div id="esDiag"><div class="hint">Toca <b>Escuchar</b> con la banda tocando, espera 10–20 s y luego <b>Analizar mezcla</b>. Las sugerencias cruzan lo que se oye con los nombres, medidores y EQ de la consola.</div></div>
   </div>
 </section>
