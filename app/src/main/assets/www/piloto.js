@@ -7,7 +7,7 @@
   const bloqueo = new Map();       // canal -> hasta cuándo está "en manos del técnico"
   const enfriar = new Map();       // canal:tipo -> no tocar antes de…
   const acumFader = new Map(), acumEq = new Map(), usoBanda = new Map(), histZona = new Map(), dirBanda = new Map();   // dirBanda: canal:banda -> {dir, t}   // canal:banda -> frecuencia que le asignó el piloto
-  let on = false, log = [], pendientes = [], razon = [];
+  let on = false, log = [], pendientes = [], razon = [], ultimaAccion = 0, ultimoInforme = 0;
   const compHecho = new Set();     // canales cuyo compresor ya ajustó (una sola vez)
   let excl = new Set(); try { excl = new Set(JSON.parse(localStorage.getItem('f26_piExcl') || '[]')); } catch (e) {}
   let exclIni = false;
@@ -103,6 +103,37 @@
     return false;
   }
 
+  // Filtro pasa-altos según el instrumento: solo lo SUBE si está apagado o muy bajo (nunca lo baja)
+  const HPF = [[/bajo|bass|bombo|kick|pista|m[uú]sic|track|mano/i, 0], [/g[uü]ira|guiro|shaker|maraca/i, 300], [/trump|tromp/i, 150],
+    [/voz|vox|cantante|coro|lead|domingo/i, 100], [/sax|alto|tenor/i, 100], [/trom?bon/i, 80], [/piano|teclado|key/i, 60],
+    [/conga|quinto|duo|tumba|bong|timbal|tambora|perc/i, 60]];
+  function reglaHpf(Cs) {
+    if (!$('piEq').checked) return false;
+    for (const c of Cs) {
+      if (c.mute || !(c.meter > -50) || !permitido(c) || !libre(c.n) || c.hpf == null) continue;
+      const t = HPF.find(([re]) => re.test(c.name)); if (!t || !t[1]) continue;
+      const hz = U().hpfHz ? U().hpfHz(c.hpf) : (c.hpf <= 0.001 ? 0 : 36 * Math.pow(1000 / 36, c.hpf));
+      if (hz >= t[1] * 0.8 || !frio(c.n, 'hpf', 20000)) continue;
+      return hacer(c.n, [[`line/ch${c.n}/filter/hpf`, Math.log(t[1] / 36) / Math.log(1000 / 36)]],
+        `CH ${c.n} ${c.name}: HPF ${hz ? Math.round(hz) + ' Hz' : 'apagado'} → ${t[1]} Hz`, 'quita retumbe y ruido de escenario que ese instrumento no necesita');
+    }
+    return false;
+  }
+  // Entrada saturando: bajar ganancia 3 dB y subir el fader 3 dB (la mezcla queda igual, sin distorsión)
+  const sat = new Map();
+  function reglaGanancia(Cs) {
+    if (!$('piFad').checked) return false;
+    for (const c of Cs) {
+      const h = (sat.get(c.n) || []).concat(c.meter > -6 ? 1 : 0).slice(-3); sat.set(c.n, h);
+      if (h.length < 3 || h.some(x => !x) || c.mute || !permitido(c) || !libre(c.n) || c.gain == null || !frio(c.n, 'gan', 10000)) continue;
+      const g = c.gain * 60, ng = Math.max(0, g - 3), fd = U().faderToDb(c.volume), nf = Math.min(10, (isFinite(fd) ? fd : -84) + (g - ng));
+      sat.set(c.n, []);
+      return hacer(c.n, [[`line/ch${c.n}/preampgain`, ng / 60], [`line/ch${c.n}/volume`, U().curve(nf) / 100]],
+        `CH ${c.n} ${c.name}: ganancia ${g.toFixed(1)} → ${ng.toFixed(1)} dB y fader +${(g - ng).toFixed(1)} dB`, `la entrada está muy caliente (${c.meter.toFixed(0)} dB), riesgo de distorsión`);
+    }
+    return false;
+  }
+
   function reglaBalance(Cs) {
     if (!$('piFad').checked || !window.F26Balance) return false;
     const bal = F26Balance.estado().filter(b => !b.esRef && b.tipo !== 'pista' && Math.abs(b.dif) > 3).sort((a, b) => Math.abs(b.dif) - Math.abs(a.dif));
@@ -189,7 +220,11 @@
     if (window.F26Escuchar && F26Escuchar.objetivo && F26Escuchar.objetivo() === 'vivo' && F26Escuchar.esRuidoRosa && F26Escuchar.esRuidoRosa()) {
       F26Escuchar.ponerObjetivo('rosa'); bit('Detecté ruido rosa: ahora comparo contra plano', 'info'); histZona.clear();
     }
-    const hizo = reglaCompresor(Cs) || reglaPareja(Cs) || reglaBalance(Cs) || reglaEq(Cs);
+    const hizo = reglaGanancia(Cs) || reglaCompresor(Cs) || reglaPareja(Cs) || reglaHpf(Cs) || reglaBalance(Cs) || reglaEq(Cs);
+    if (hizo) ultimaAccion = Date.now();
+    else if (Date.now() - ultimaAccion > 30000 && Date.now() - ultimoInforme > 30000) {
+      ultimoInforme = Date.now(); bit('Revisé y no hay nada que corregir: ' + razon.join(' · '), 'info');
+    }
     const bloq = [...bloqueo].filter(([, t]) => t > Date.now()).map(([n]) => 'CH ' + n);
     $('piPensando').innerHTML = `Escuchando ${sonando} canales.` + (bloq.length ? ` En tus manos: ${bloq.join(', ')}.` : '') + (hizo ? '' : ' Todo dentro de lo esperado.');
   }
