@@ -60,6 +60,7 @@
     if (!$('piComp').checked) return false;
     for (const c of Cs) {
       const k = c.cmp; if (!c.comp || !k || k.modelo !== 'std' || k.thr == null || c.mute || !libre(c.n) || !permitido(c) || compHecho.has(c.n)) continue;
+      if (parejas(Cs).some(([x, y]) => (x.n === c.n || y.n === c.n) && (esPista(x) || esPista(y)))) continue;   // la pista ya viene mezclada y comprimida: no tocarle el compresor
       const pico = U().picoCanal(c); if (pico == null) continue;
       const thr = U().compThr(k.thr), r = U().compRat(k.ratio), gr = pico > thr ? (pico - thr) * (1 - 1 / r) : 0;
       const obj = /cant|voz|coro|domingo/i.test(c.name) ? 4 : /baj|bass/i.test(c.name) ? 5 : 3;
