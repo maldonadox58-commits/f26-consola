@@ -127,6 +127,7 @@
   // ---------- Feedback: pico estrecho y sostenido ----------
   function detectarFeedback(mag, df) {
     const now = performance.now();
+    let total = 0; for (let k = Math.ceil(100 / df); k < Math.min(mag.length, 12000 / df); k++) total += mag[k];
     const db = k => 10 * Math.log10(mag[k] + 1e-14);
     const vistos = new Set();
     for (let k = Math.ceil(80 / df); k < Math.min(mag.length - 8, 12000 / df); k++) {
@@ -141,14 +142,20 @@
       if (v - fondo < 18) continue;
       const f = k * df, key = Math.round(Math.log2(f) * 24); // agrupa a 1/24 oct
       vistos.add(key);
-      const c = fbCand.get(key) || { f, f0: f, desde: now, max: v, prom: v - fondo };
+      let ep = 0; for (let j = k - 2; j <= k + 2; j++) ep += mag[j];
+      const dom = ep / (total + 1e-20);
+      const c = fbCand.get(key) || { f, f0: f, desde: now, max: v, prom: v - fondo, dom };
+      c.dom = c.dom * 0.7 + dom * 0.3;
       if (Math.abs(Math.log2(f / c.f0)) > 1 / 48) { c.f0 = f; c.desde = now; }   // si la frecuencia se mueve, no es feedback
       c.f = f; c.max = Math.max(c.max, v); c.prom = c.prom * 0.7 + (v - fondo) * 0.3; c.ult = now;
       fbCand.set(key, c);
     }
     for (const [key, c] of fbCand) if (!vistos.has(key) && now - c.ult > 150) fbCand.delete(key);
-    alertas = [...fbCand.values()].filter(c => now - c.desde > 1500 && c.prom > 20).sort((a, b) => b.prom - a.prom).slice(0, 3);
-    if (autoFb && alertas.length) autoCorte(alertas[0], now);
+    // Feedback real: tono fijo, muy por encima de su entorno y que se come buena parte de la energía total
+    alertas = [...fbCand.values()].filter(c => now - c.desde > 1500 && c.prom > 20 && c.dom > 0.15).sort((a, b) => b.dom - a.dom).slice(0, 3);
+    // Automático: más estricto (≥ 2.5 s, ≥ 25 dB, ≥ 30 % de la energía, nivel real, nada debajo de 150 Hz)
+    const fuerte = alertas.filter(c => now - c.desde > 2500 && c.prom > 25 && c.dom > 0.3 && c.f >= 150 && nivelRMS > -45);
+    if (autoFb && fuerte.length) autoCorte(fuerte[0], now);
   }
 
   // ---------- Anti-feedback automático ----------
@@ -158,8 +165,8 @@
     const banda = ISO.indexOf(nearestISO(a.f)) + 1, id = $('esGeq').value;
     const k = id + ':' + banda, r = autoCortes.get(k);
     if (r && now - r.ultimo < 4000) return;                 // darle tiempo a que el corte haga efecto
-    if (r && r.total <= -9) return;                          // tope por banda
-    if (!r && autoCortes.size >= 8) return;                  // tope de bandas
+    if (r && r.total <= -6) return;                          // tope por banda
+    if (!r && autoCortes.size >= 4) return;                  // tope de bandas
     const orig = r ? r.orig : F26Control.geqLeer(id, banda);
     if (!F26Control.geqAplicar(id, [[banda, -3]], `auto feedback ${fmtF(ISO[banda - 1])} −3 dB`)) return;
     autoCortes.set(k, { id, banda, orig, total: (r ? r.total : 0) - 3, ultimo: now });
