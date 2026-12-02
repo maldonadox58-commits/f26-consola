@@ -241,6 +241,7 @@
   <canvas class="eqc" id="shCurve" width="700" height="170"></canvas>
   <div class="hint" style="margin-top:4px">Curva aproximada (HPF y Q estimados). Los valores de la tabla son los de la consola.</div>
   <table class="eq" id="shEq"></table>
+  <div id="shComp" style="margin-top:12px"></div>
 </div></div>
 <main id="panelConsola">
   <div class="strips" id="strips"></div>
@@ -320,7 +321,11 @@ const gainDb = v => v * 60;                                   // preamp 0…+60 
 const hpfHz  = v => v <= 0.001 ? 0 : 36 * Math.pow(1000/36, v); // HPF 36 Hz…1 kHz, log (0 = apagado)
 const eqHz   = v => 36 * Math.pow(500, v);                     // EQ 36 Hz…18 kHz, log
 const eqDb   = v => (v - 0.5) * 30;                             // EQ ±15 dB
-const eqQ    = v => 0.1 * Math.pow(36, v);                      // Q aprox. (0.5 → 0.60)
+const eqQ    = v => 0.1 * Math.pow(36, v);
+const compThr  = v => -56 * (1 - v);              // umbral −56…0 dB (1.0 = 0 dB, confirmado)
+const compRat  = v => 1 / (1 - 0.95 * v);         // 0.526 = 2:1 (confirmado), 0.79 = 4:1
+const compGain = v => v * 28;                     // ganancia 0…+28 dB (0.46 = 12.88 dB, confirmado)
+const inv2 = { thr: db => Math.max(0, Math.min(1, 1 + db / 56)), ratio: r => Math.max(0, Math.min(1, (1 - 1 / r) / 0.95)), gain: db => Math.max(0, Math.min(1, db / 28)) };                      // Q aprox. (0.5 → 0.60)
 const fmtHz  = f => f >= 1000 ? (f/1000).toFixed(f >= 10000 ? 1 : 2).replace(/\.?0+$/,'') + ' kHz' : Math.round(f) + ' Hz';
 const fmtHzS = f => f >= 1000 ? (f/1000).toFixed(1).replace(/\.0$/,'') + 'k' : String(Math.round(f));
 const sgn = (x,d=1) => (x >= 0 ? '+' : '−') + Math.abs(x).toFixed(d);
@@ -344,6 +349,9 @@ function readChannels(){
       on: !!num(g(`${b}/eq/eqbandon${i}`)), shelf: !!num(g(`${b}/eq/eqbandop${i}`)),
       f: num(g(`${b}/eq/eqfreq${i}`)), g: num(g(`${b}/eq/eqgain${i}`)), q: num(g(`${b}/eq/eqq${i}`)) }));
     ch.comp = !!num(g(`${b}/comp/on`));
+    const cm = num(g(`${b}/opt/compmodel`)) || 0;
+    ch.cmp = { modelo: cm < 0.05 ? 'std' : cm < 0.15 ? 'tube' : 'fet', raw: cm,
+      thr: num(g(`${b}/comp/threshold`)), ratio: num(g(`${b}/comp/ratio`)), gain: num(g(`${b}/comp/gain`)), peak: num(g(`${b}/comp/peak`)) };
     ch.lim = !!num(g(`${b}/limit/limiteron`));
     ch.gate = !!num(g(`${b}/gate/on`));
     ch.link = !!num(g(`${b}/link`));
@@ -383,7 +391,8 @@ async function conectar(){
   client.on('data', () => { if (pend) return; pend = true; setTimeout(()=>{ pend=false; readChannels(); render(); }, 60); });
   client.on('meter', m => {
     const inp = m[0x0000];
-    if (Array.isArray(inp)) for (let i=0;i<N_CH && i<inp.length;i++) state.channels[i].meter = meterToDb(inp[i]);
+    if (Array.isArray(inp)) for (let i=0;i<N_CH && i<inp.length;i++){ const ch = state.channels[i]; ch.meter = meterToDb(inp[i]);
+      const now = Date.now(); ch.picos = (ch.picos || []).filter(p => now - p.t < 10000); if (ch.meter > -60) ch.picos.push({ t: now, v: ch.meter }); }
     const proc = m[0x0005];   // después de gate/comp/EQ/limitador, antes del fader
     if (Array.isArray(proc)) for (let i=0;i<N_CH && i<proc.length;i++) state.channels[i].meterProc = meterToDb(proc[i]);
     if (!window._grpLog){ window._grpLog = 1; dlog('medidores recibidos: ' + Object.keys(m).filter(k=>k!=='type').map(k=>'0x'+(+k).toString(16).padStart(4,'0')).join(', ')); }
@@ -547,6 +556,7 @@ function pintarCanal(){
   if (!c.eqOn) h += '<tr class="off"><td colspan="4">EQ apagado en este canal</td></tr>';
   $('shEq').innerHTML = h;
   dibujarCurva(c);
+  pintarComp(c);
   // controles (solo visibles con Control activado)
   const b = `line/ch${c.n}`, fd = faderToDb(c.volume);
   const btn = (txt, fn) => `<button class="sec" onclick="${fn}">${txt}</button>`;
@@ -617,6 +627,43 @@ function geqAplicar(id, cambios, desc){ const d = geqDestinos().find(x => x.id =
   d.keys.forEach(k => { if (!num(g(`${k}/on`))) lista.push([`${k}/on`, 1]); });
   return F26Control.grupo(lista, `GEQ ${d.nombre}: ${desc}`); }
 Object.assign(window.F26Control, { geqDestinos, geqLeer, geqAplicar });
+
+// ---------- Compresor en la ficha del canal ----------
+function picoCanal(c){ const ps = (c.picos || []).map(p => p.v).sort((a, b) => b - a); return ps.length >= 5 ? ps[Math.floor(ps.length * 0.05)] : null; } // ~percentil 95
+function pintarComp(c){
+  const k = c.cmp || {}, b = `line/ch${c.n}`, pico = picoCanal(c), ctl = control && !!client;
+  let h = '', avisos = '';
+  const btn = (t, fn) => `<button class="sec" onclick="${fn}">${t}</button>`;
+  if (k.modelo === 'std' && k.thr != null){
+    const thr = compThr(k.thr), r = compRat(k.ratio), gn = compGain(k.gain);
+    const gr = pico != null && pico > thr ? (pico - thr) * (1 - 1 / r) : 0;
+    h = `<b>Compresor estándar</b> · ${c.comp ? 'ON' : 'OFF'}<div class="kv" style="margin-top:6px">
+      <div><b>${thr.toFixed(1)} dB</b><span>Umbral</span></div><div><b>${r.toFixed(1)}:1</b><span>Ratio</span></div>
+      <div><b>+${gn.toFixed(1)} dB</b><span>Ganancia</span></div><div class="${gr > 0.5 ? '' : 'off'}"><b>${c.comp && pico != null ? '≈' + gr.toFixed(1) + ' dB' : '—'}</b><span>Comprime (aprox.)</span></div></div>`;
+    if (c.comp && thr > -2) avisos += `<div class="zona alto"><b>No está comprimiendo</b><div>El umbral está en ${thr.toFixed(1)} dB (arriba de todo). El compresor solo le suma +${gn.toFixed(1)} dB de ganancia.</div></div>`;
+    else if (c.comp && pico != null && gr > 10) avisos += `<div class="zona alto"><b>Comprime mucho (≈${gr.toFixed(0)} dB)</b><div>Puede sonar aplastado y sin dinámica.</div></div>`;
+    if (pico != null){
+      const objetivoGR = /cant|voz|coro|domingo/i.test(c.name) ? 4 : /baj|bass/i.test(c.name) ? 5 : 3;
+      const rs = /baj|bass/i.test(c.name) ? 4 : 3;
+      const nuevoThr = Math.max(-56, Math.min(0, pico - objetivoGR / (1 - 1 / rs)));
+      const nuevaGan = Math.max(0, Math.min(28, gn - (gr - objetivoGR) * 0.5));
+      avisos += `<div class="hint">Pico medido (últimos 10 s): <b>${pico.toFixed(1)} dBFS</b>. Sugerencia: umbral <b>${nuevoThr.toFixed(0)} dB</b>, ratio <b>${rs}:1</b> → comprime ≈${objetivoGR} dB.</div>`;
+      if (ctl) avisos += `<div class="ctrlrow" style="display:flex">${btn('Aplicar sugerencia', `F26Control.grupo([['${b}/comp/threshold',${inv2.thr(nuevoThr)}],['${b}/comp/ratio',${inv2.ratio(rs)}],['${b}/comp/gain',${inv2.gain(nuevaGan)}],['${b}/comp/on',1]],'CH ${c.n} compresor: umbral ${nuevoThr.toFixed(0)} dB, ${rs}:1')`)}</div>`;
+    } else avisos += '<div class="hint">Toca el instrumento unos segundos para medir su pico y sugerir el umbral.</div>';
+    if (ctl) h += `<div class="ctrlrow" style="display:flex">${btn(c.comp ? 'Comp OFF' : 'Comp ON', `F26Control.cambiar('${b}/comp/on',${c.comp ? 0 : 1},'CH ${c.n} compresor ${c.comp ? 'OFF' : 'ON'}')`)}
+      ${btn('Umbral −3', `F26Control.cambiar('${b}/comp/threshold',${inv2.thr(thr - 3)},'CH ${c.n} umbral ${(thr - 3).toFixed(0)} dB')`)}${btn('Umbral +3', `F26Control.cambiar('${b}/comp/threshold',${inv2.thr(thr + 3)},'CH ${c.n} umbral ${(thr + 3).toFixed(0)} dB')`)}
+      ${btn('Ratio ↓', `F26Control.cambiar('${b}/comp/ratio',${inv2.ratio(Math.max(1, r / 1.5))},'CH ${c.n} ratio ${Math.max(1, r / 1.5).toFixed(1)}:1')`)}${btn('Ratio ↑', `F26Control.cambiar('${b}/comp/ratio',${inv2.ratio(Math.min(20, r * 1.5))},'CH ${c.n} ratio ${Math.min(20, r * 1.5).toFixed(1)}:1')`)}
+      ${btn('Gan −1', `F26Control.cambiar('${b}/comp/gain',${inv2.gain(gn - 1)},'CH ${c.n} ganancia comp ${(gn - 1).toFixed(1)} dB')`)}${btn('Gan +1', `F26Control.cambiar('${b}/comp/gain',${inv2.gain(gn + 1)},'CH ${c.n} ganancia comp ${(gn + 1).toFixed(1)} dB')`)}</div>`;
+  } else if (k.modelo === 'tube' && k.gain != null){
+    const gn = k.gain * 100, pk = (k.peak || 0) * 100;
+    h = `<b>TubeComp</b> · ${c.comp ? 'ON' : 'OFF'}<div class="kv" style="margin-top:6px"><div><b>${gn.toFixed(0)}</b><span>Gain</span></div><div><b>${pk.toFixed(0)}</b><span>Peak Reduction</span></div></div>`;
+    if (ctl) h += `<div class="ctrlrow" style="display:flex">${btn(c.comp ? 'Comp OFF' : 'Comp ON', `F26Control.cambiar('${b}/comp/on',${c.comp ? 0 : 1},'CH ${c.n} compresor ${c.comp ? 'OFF' : 'ON'}')`)}
+      ${btn('Peak −5', `F26Control.cambiar('${b}/comp/peak',${Math.max(0, pk - 5) / 100},'CH ${c.n} peak ${Math.max(0, pk - 5).toFixed(0)}')`)}${btn('Peak +5', `F26Control.cambiar('${b}/comp/peak',${Math.min(100, pk + 5) / 100},'CH ${c.n} peak ${Math.min(100, pk + 5).toFixed(0)}')`)}
+      ${btn('Gain −2', `F26Control.cambiar('${b}/comp/gain',${Math.max(0, gn - 2) / 100},'CH ${c.n} gain ${Math.max(0, gn - 2).toFixed(0)}')`)}${btn('Gain +2', `F26Control.cambiar('${b}/comp/gain',${Math.min(100, gn + 2) / 100},'CH ${c.n} gain ${Math.min(100, gn + 2).toFixed(0)}')`)}</div>`;
+    avisos = '<div class="hint">TubeComp: más Peak Reduction = más compresión; Gain compensa el volumen.</div>';
+  } else if (k.modelo === 'fet'){ h = '<b>Compresor FET</b> · ' + (c.comp ? 'ON' : 'OFF'); avisos = '<div class="hint">Este modelo todavía no está calibrado en la app.</div>'; }
+  $('shComp').innerHTML = h + avisos;
+}
 
 // ---------- Registro ----------
 const KEY = 'f26c_registros';
