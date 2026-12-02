@@ -287,7 +287,17 @@
           .map(c => { const corte = (c.eqOn ? c.bands : []).some(bb => bb.on && bb.f != null && Math.abs(Math.log2(c.hz(bb.f) / fz)) < 0.5 && c.db(bb.g) <= -2);
                       const hpfAlto = c.hpf > 0.001 && c.hpfHz > fz; return { c, corte, hpfAlto }; })
           .filter(o => !o.corte && !o.hpfAlto).map(o => ({ ...o, score: o.c.meter + (z.pref && z.pref.test(o.c.name) ? 12 : 0) })).sort((a, b) => b.score - a.score).slice(0, 3);
-        if (cand.length) { sug = '<div class="sug">Revisa: ' + cand.map(o => `<b>CH ${o.c.n} ${o.c.name}</b>`).join(', ') + ` · prueba cortar 2–3 dB cerca de ${fmtHz(fz)}` + (fz <= 250 ? ' o sube el HPF.' : '.') + '</div>';
+        // ¿Es volumen y no EQ? Instrumentos de esta zona que en Balance están más de 2 dB por encima de su referencia
+        const bal = window.F26Balance ? F26Balance.estado() : [];
+        const altos = bal.filter(b => !b.esRef && b.dif > 2 && b.tipo !== 'pista' && (z.pref ? z.pref.test(b.name) : true) && (() => { const [lo, hi] = rangoDe(b.name); return fz >= lo && fz <= hi; })())
+          .sort((a, b) => b.dif - a.dif).slice(0, 3);
+        if (altos.length) {
+          sug += '<div class="sug">🔊 <b>Puede ser volumen, no EQ:</b> ' + altos.map(b => `<b>CH ${b.n} ${b.name}</b> está ${b.dif.toFixed(1)} dB por encima de su nivel de referencia`).join('; ') + '. Baja primero esos faders y vuelve a analizar antes de tocar el EQ.</div>';
+          sug += '<div class="ctrlrow">' + altos.map(b => `<button class="sec" onclick="F26Balance.mover(${b.n},${-Math.min(6, Math.round(b.dif))})">Bajar ${b.name} ${Math.min(6, Math.round(b.dif))} dB</button>`).join('') + '</div>';
+          const yaAltos = new Set(altos.map(b => b.n));
+          for (let i = cand.length - 1; i >= 0; i--) if (yaAltos.has(cand[i].c.n)) cand.splice(i, 1);
+        }
+        if (cand.length) { sug += '<div class="sug">EQ — revisa: ' + cand.map(o => `<b>CH ${o.c.n} ${o.c.name}</b>`).join(', ') + ` · prueba cortar 2–3 dB cerca de ${fmtHz(fz)}` + (fz <= 250 ? ' o sube el HPF.' : '.') + '</div>';
           sug += '<div class="ctrlrow">' + cand.map(o => `<button class="sec" onclick="aplicarCorte(${o.c.n},${Math.round(fz)},'${o.c.name.replace(/'/g,'')}')">Aplicar −3 dB @ ${fmtF(fz)} en ${o.c.name}</button>`).join('') + '</div>'; }
         sug += `<div class="sug">En el GEQ del Main: banda ${fmtF(fz)} −2 dB si el problema es del sistema y no de un canal.</div>`;
       } else if (d < 0) sug = `<div class="sug">Antes de subir con EQ, revisa que nada esté cortando ahí (HPF, GEQ) y el balance de faders.</div>`;

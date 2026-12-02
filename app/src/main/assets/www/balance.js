@@ -36,7 +36,19 @@
       else p.act = Math.max(0, p.act - dt * 0.2);
       p.db = p.e > 0 ? 10 * Math.log10(p.e) : -Infinity; p.fd = fd; p.med = med;
     }
-    if (!$('panelBalance').hidden) pintar(C);
+    calcular(C); if (!$('panelBalance').hidden) pintar(C);
+  }
+
+  let ultimoBal = [];
+  // Cálculo liviano del balance para que otras pestañas lo usen (Escuchar)
+  function calcular(C) {
+    const lista = C.map(c => ({ c, t: tipoDe(c, C), p: prom[c.n] || {} })).filter(o => o.p.act > 1.5 && isFinite(o.p.db));
+    if (!lista.length) { ultimoBal = []; return; }
+    const voces = lista.filter(o => o.t.t === 'voz').sort((a, b) => b.p.db - a.p.db);
+    const SECC = { metal: -1, perc: -4, coro: -3 }, cuenta = {}; lista.forEach(o => cuenta[o.t.t] = (cuenta[o.t.t] || 0) + 1);
+    const obj = o => SECC[o.t.t] != null ? SECC[o.t.t] - 10 * Math.log10(cuenta[o.t.t]) : o.t.ref;
+    let refDb; if (voces.length) refDb = voces[0].p.db; else { const ord = lista.map(o => o.p.db - obj(o)).sort((a, b) => a - b); refDb = ord[ord.length >> 1]; }
+    ultimoBal = lista.map(o => ({ n: o.c.n, name: o.c.name, tipo: o.t.t, dif: o.p.db - refDb - obj(o), fader: o.p.fd, esRef: voces.length && o.c.n === voces[0].c.n }));
   }
 
   function pintar(C) {
@@ -97,6 +109,7 @@
 
   window.F26Balance = {
     init() { setInterval(tick, 250); },
+    estado() { return ultimoBal; },
     mover(n, d) { if (!window.F26Control || !F26Control.activo()) { alert('Activa "Control de la consola" arriba.'); return; } F26Control.fader(n, d); },
   };
 })();
