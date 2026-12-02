@@ -122,6 +122,14 @@
   .autobox{margin-top:10px;background:#0b0d10;border:1px solid var(--line);border-radius:10px;padding:10px}
   .autobox label{display:flex;align-items:center;gap:8px;font-size:14px}
   .autobox input{width:18px;height:18px}
+  .ba{display:grid;grid-template-columns:96px 1fr 64px;gap:6px;align-items:center;font-size:12px;margin:3px 0}
+  .ba .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ba .tr{position:relative;height:16px;background:#0b0d10;border-radius:4px}
+  .ba .br{position:absolute;left:0;top:0;bottom:0;border-radius:4px;background:#3ccf7a}
+  .ba .tg{position:absolute;top:-2px;bottom:-2px;width:2px;background:#fff}
+  .ba .ref{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--acc)}
+  .ba .v{text-align:right;font-variant-numeric:tabular-nums}
+  .ba.bajo .br{background:#4b9bef}.ba.alto .br{background:#ef8b4b}.ba.off{opacity:.35}
   .nonative{background:#3a2a0a;color:#ffd58a;font-size:12px;padding:8px 12px}
   @media (max-width:820px){ main{flex-direction:column} aside{width:100%;flex-basis:auto} }
 </style>
@@ -142,7 +150,7 @@
     <span class="ctlon">🔓 CONTROL ACTIVADO</span>
     <button id="undoBtn" class="sec">Deshacer</button></div>
 </header>
-<div class="tabs"><button id="tabConsola" class="on">Consola</button><button id="tabEscuchar">Escuchar</button><button id="tabFase">Fase</button></div>
+<div class="tabs"><button id="tabConsola" class="on">Consola</button><button id="tabEscuchar">Escuchar</button><button id="tabFase">Fase</button><button id="tabBalance">Balance</button></div>
 <section id="panelEscuchar" hidden>
   <div class="card">
     <div class="row"><b style="font-size:15px">Escuchar la mezcla</b><span id="esEstado" class="pill">detenido</span></div>
@@ -175,6 +183,20 @@
     <div class="row" style="margin-top:8px"><button id="esAnalizar">Analizar</button><button id="esAuto15" class="sec">Medir 15 s y ajustar solo</button></div>
     <div id="esDiag"><div class="hint">Toca <b>Escuchar</b> con la banda tocando, espera 10–20 s y luego <b>Analizar mezcla</b>. Las sugerencias cruzan lo que se oye con los nombres, medidores y EQ de la consola.</div></div>
   </div>
+</section>
+<section id="panelBalance" hidden style="padding:12px">
+  <div class="card">
+    <div class="row"><b style="font-size:15px">Balance de la mezcla en vivo</b><span id="baEstado" class="pill">—</span></div>
+    <div class="hint" style="margin-top:4px">Nivel de cada canal (medidor de la consola + su fader) comparado con la <b>voz principal</b>. Promedia los últimos segundos y solo cuenta cuando el instrumento está sonando.</div>
+    <div class="row" style="margin-top:8px">
+      <select id="baRef"><option value="auto">Referencia: voz principal (automático)</option></select>
+      <select id="baVent" style="flex:0 0 130px"><option value="3">Promedio 3 s</option><option value="8" selected>Promedio 8 s</option><option value="20">Promedio 20 s</option></select>
+    </div>
+    <div id="baBarras" style="margin-top:10px"></div>
+  </div>
+  <div class="card"><b>Diagnóstico del balance</b><div id="baDiag" class="hint" style="font-size:13px;margin-top:6px">Esperando a que la banda toque…</div></div>
+  <div class="card"><b>Referencia (orquesta en vivo)</b>
+    <div class="hint" style="font-size:13px;line-height:1.5;margin-top:4px">Respecto a la voz principal: <b>sección de metales sumada −1 dB</b> (cada metal se reparte: con 5 metales, unos −8 dB c/u) · coros sumados −3 · percusión sumada −4 · piano −6 · bajo −4 · güira −8 · pista −6. Si casi todo sale bajo o alto a la vez, el problema es la voz y la app te lo dice. Marca lo que se sale más de ±3 dB.</div></div>
 </section>
 <section id="panelFase" hidden style="padding:12px">
   <div class="card">
@@ -257,6 +279,7 @@ if (window.NativeNet){
 <script src="ucnet.bundle.js"></script>
 <script src="escuchar.js"></script>
 <script src="medir.js"></script>
+<script src="balance.js"></script>
 <script>
 (function(){ const f=window.__f26onTcp; let rx=0, nrx=0;
   window.__f26onTcp=(id,ev,p)=>{ if(ev==='data'){ rx+=Math.round(p.length*3/4); nrx++; if(nrx<=40) dlog(`TCP #${id} recibí ${Math.round(p.length*3/4)} bytes (total ${rx})`); } else dlog(`TCP #${id} ${ev}${p?': '+p:''}`); return f(id,ev,p); };
@@ -361,6 +384,9 @@ async function conectar(){
   client.on('meter', m => {
     const inp = m[0x0000];
     if (Array.isArray(inp)) for (let i=0;i<N_CH && i<inp.length;i++) state.channels[i].meter = meterToDb(inp[i]);
+    const proc = m[0x0005];   // después de gate/comp/EQ/limitador, antes del fader
+    if (Array.isArray(proc)) for (let i=0;i<N_CH && i<proc.length;i++) state.channels[i].meterProc = meterToDb(proc[i]);
+    if (!window._grpLog){ window._grpLog = 1; dlog('medidores recibidos: ' + Object.keys(m).filter(k=>k!=='type').map(k=>'0x'+(+k).toString(16).padStart(4,'0')).join(', ')); }
     const mv = m[0x0700];
     if (Array.isArray(mv) && mv.length){ state.main.meterL = meterToDb(mv[0]); state.main.meterR = meterToDb(mv[1] ?? mv[0]); }
   });
@@ -575,6 +601,7 @@ function cortarEn(n, hz, db){ const c = state.channels[n-1]; const i = hz < 1000
   const cambios = [[`line/ch${n}/eq/eqfreq${i}`, inv.eqHz(hz)], [`line/ch${n}/eq/eqgain${i}`, inv.eqDb(Math.max(-15, actual + db))], [`line/ch${n}/eq/eqbandon${i}`, 1], [`line/ch${n}/eq/eqallon`, 1]];
   return F26Control.grupo(cambios, `CH ${n} ${c.name}: ${i===2?'L-Mid':'H-Mid'} ${fmtHz(hz)} ${sgn(actual+db)} dB`); }
 window.F26Control.cortarEn = cortarEn;
+window.F26Control.fader = (n, d) => ajFader(n, d);
 
 // ---------- GEQ (31 bandas, ±12 dB) · Main = GEQ 7+8 · mezclas 1–6 = GEQ 1–6 ----------
 const geqDb = v => (v - 0.5) * 24, geqInv = db => Math.max(0, Math.min(1, db / 24 + 0.5));
@@ -686,10 +713,10 @@ function compararRegs(A, B){
 
 // ---------- Pestañas y puente para Escuchar ----------
 window.F26 = { canales: () => state.channels.map(c => ({ ...c, hz: eqHz, db: eqDb, hpfHz: c.hpf > 0.001 ? hpfHz(c.hpf) : 0 })) };
-function tab(n){ if (n !== 'c'){ $('sheet').hidden = true; abiertoCh = null; } $('tabConsola').classList.toggle('on', n==='c'); $('tabEscuchar').classList.toggle('on', n==='e'); $('tabFase').classList.toggle('on', n==='f');
-  $('panelConsola').hidden = n!=='c'; $('panelEscuchar').hidden = n!=='e'; $('panelFase').hidden = n!=='f'; }
-$('tabConsola').onclick = () => tab('c'); $('tabEscuchar').onclick = () => tab('e'); $('tabFase').onclick = () => tab('f');
-F26Escuchar.init(); F26Fase.init();
+function tab(n){ if (n !== 'c'){ $('sheet').hidden = true; abiertoCh = null; }
+  [['c','tabConsola','panelConsola'],['e','tabEscuchar','panelEscuchar'],['f','tabFase','panelFase'],['b','tabBalance','panelBalance']].forEach(([k,t,p]) => { $(t).classList.toggle('on', n===k); $(p).hidden = n!==k; }); }
+$('tabConsola').onclick = () => tab('c'); $('tabEscuchar').onclick = () => tab('e'); $('tabFase').onclick = () => tab('f'); $('tabBalance').onclick = () => tab('b');
+F26Escuchar.init(); F26Fase.init(); F26Balance.init();
 
 // ---------- Inicio ----------
 try { $('ip').value = localStorage.getItem('f26c_ip') || ''; } catch(e){}

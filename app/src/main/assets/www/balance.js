@@ -1,0 +1,102 @@
+// F-26 Consola — Balance en vivo: aporte de cada canal a la mezcla (medidor + fader) contra la voz principal
+(function () {
+  const $ = id => document.getElementById(id);
+  // tipo de instrumento por nombre y su nivel de referencia respecto a la voz principal
+  const TIPOS = [
+    { t: 'voz', re: /cant|voz|vocal|domingo|lead/i, ref: 0 },
+    { t: 'coro', re: /coro|choir|bgv/i, ref: -4 },
+    { t: 'metal', re: /tromp|trump|trp|sax|trob|tromb/i, ref: -3 },
+    { t: 'piano', re: /piano|tecl|key/i, ref: -6 },
+    { t: 'bajo', re: /baj|bass/i, ref: -4 },
+    { t: 'guira', re: /g[uü]ir/i, ref: -8 },
+    { t: 'perc', re: /conga|quint|tumb|duo|bong|timb|percu|tambora|bomb|kick/i, ref: -7 },
+    { t: 'pista', re: /m[uú]sic|pista|track/i, ref: -6 },
+  ];
+  const tipoDe = (c, todos) => {
+    if (c.link) { const par = todos.find(o => o.n !== c.n && o.link && Math.ceil(o.n / 2) === Math.ceil(c.n / 2)); if (par && /m[uú]sic|pista|track/i.test(par.name)) return TIPOS.find(x => x.t === 'pista'); }
+    return TIPOS.find(x => x.re.test(c.name)) || { t: 'otro', ref: -6 };
+  };
+  const curve = x => 72.5204177782 + 2.473473992 * x + 0.026567557 * x * x + 0.0000880866 * x * x * x;
+  function faderDb(v) { if (!(v > 0)) return -Infinity; if (v >= 100) return 10; let lo = -84, hi = 10; for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; curve(m) < v ? lo = m : hi = m; } return (lo + hi) / 2; }
+
+  const prom = {};   // n -> {e: energía promedio, act: segundos activos}
+  let ultimo = performance.now();
+
+  function tick() {
+    const ahora = performance.now(), dt = Math.min(1, (ahora - ultimo) / 1000); ultimo = ahora;
+    const C = window.F26 && F26.canales ? F26.canales() : [];
+    const vent = parseFloat($('baVent').value);
+    const a = Math.exp(-dt / vent);
+    for (const c of C) {
+      const p = prom[c.n] || (prom[c.n] = { e: 0, act: 0 });
+      const med = c.meterProc != null && c.meterProc > -90 ? c.meterProc : c.meter;   // después del procesamiento si la consola lo manda
+      const fd = faderDb(c.volume);
+      const activo = !c.mute && isFinite(fd) && med > -50;
+      if (activo) { const post = med + fd; p.e = p.e ? a * p.e + (1 - a) * Math.pow(10, post / 10) : Math.pow(10, post / 10); p.act = Math.min(p.act + dt, 600); }
+      else p.act = Math.max(0, p.act - dt * 0.2);
+      p.db = p.e > 0 ? 10 * Math.log10(p.e) : -Infinity; p.fd = fd; p.med = med;
+    }
+    if (!$('panelBalance').hidden) pintar(C);
+  }
+
+  function pintar(C) {
+    const conectado = C.length && C.some(c => c.meter > -90);
+    $('baEstado').textContent = conectado ? 'midiendo' : 'sin medidores'; $('baEstado').className = 'pill ' + (conectado ? 'ok' : '');
+    const lista = C.map(c => ({ c, t: tipoDe(c, C), p: prom[c.n] || {} })).filter(o => o.p.act > 1.5 && isFinite(o.p.db));
+    // referencia
+    const sel = $('baRef');
+    const opts = '<option value="auto">Referencia: voz principal (automático)</option>' + C.filter(c => !c.mute).map(c => `<option value="${c.n}">Referencia: CH ${c.n} ${c.name}</option>`).join('');
+    if (sel.dataset.o !== opts) { const v = sel.value; sel.innerHTML = opts; sel.dataset.o = opts; if ([...sel.options].some(o => o.value === v)) sel.value = v; }
+    let ref = null, refTxt = '';
+    if (sel.value !== 'auto') { ref = lista.find(o => String(o.c.n) === sel.value); if (ref) refTxt = `CH ${ref.c.n} ${ref.c.name}`; }
+    if (!ref) { const voces = lista.filter(o => o.t.t === 'voz').sort((a, b) => b.p.db - a.p.db); if (voces.length) { ref = voces[0]; refTxt = `voz principal (CH ${ref.c.n} ${ref.c.name})`; } }
+    let refDb, sinVoz = false;
+    if (ref) refDb = ref.p.db - (sel.value !== 'auto' ? 0 : ref.t.ref);
+    else if (lista.length) { const ord = lista.map(o => o.p.db - o.t.ref).sort((a, b) => a - b); refDb = ord[ord.length >> 1]; sinVoz = true; refTxt = 'mediana de la banda (no hay voz sonando)'; }
+    if (!lista.length) { $('baBarras').innerHTML = '<div class="hint">Sin instrumentos sonando todavía (o la consola no está enviando medidores).</div>'; $('baDiag').textContent = 'Esperando a que la banda toque…'; return; }
+
+    const SECC = { metal: -1, perc: -4, coro: -3 };   // nivel de la sección sumada respecto a la voz
+    const cuenta = {}; lista.forEach(o => cuenta[o.t.t] = (cuenta[o.t.t] || 0) + 1);
+    const objetivo = o => SECC[o.t.t] != null ? SECC[o.t.t] - 10 * Math.log10(cuenta[o.t.t]) : o.t.ref;
+    let filas = lista.map(o => ({ ...o, rel: o.p.db - refDb, obj: objetivo(o) })).sort((a, b) => b.rel - a.rel);
+    // ¿la voz está muy por encima (o por debajo) de todo? Entonces el problema es la voz, no cada instrumento
+    const otros = filas.filter(f => !(ref && f.c.n === ref.c.n)).map(f => f.rel - f.obj).sort((a, b) => a - b);
+    const mediana = otros.length ? otros[otros.length >> 1] : 0;
+    const vozDesfase = (!sinVoz && Math.abs(mediana) > 3 && otros.length >= 3) ? mediana : 0;
+    const x = d => Math.max(0, Math.min(100, (d + 24) / 30 * 100));   // −24…+6 dB
+    $('baBarras').innerHTML = filas.map(f => {
+      const dif = f.rel - f.obj, cls = dif > 3 ? 'alto' : dif < -3 ? 'bajo' : '';
+      return `<div class="ba ${cls}"><div class="nm">CH ${f.c.n} ${f.c.name}</div>
+        <div class="tr"><div class="br" style="width:${x(f.rel)}%"></div><div class="ref" style="left:${x(0)}%"></div><div class="tg" style="left:${x(f.obj)}%" title="referencia"></div></div>
+        <div class="v">${f.rel >= 0 ? '+' : ''}${f.rel.toFixed(1)} dB</div></div>`;
+    }).join('') + `<div class="hint">0 dB = ${refTxt}. Rayita blanca = nivel de referencia de ese instrumento. Azul = muy bajo · naranja = muy alto.</div>`;
+
+    // diagnóstico
+    const fuera = filas.filter(f => Math.abs(f.rel - f.obj - vozDesfase) > 3 && !(ref && f.c.n === ref.c.n));
+    let html = '';
+    if (sinVoz) html += '<div class="zona bajo"><b>No hay voz sonando</b><div>Comparo contra la mediana de la banda. Cuando canten, el balance se toma contra la voz principal.</div></div>';
+    const ctl = window.F26Control && F26Control.activo();
+    if (vozDesfase && ref) {
+      const mv = Math.round(vozDesfase);
+      html += `<div class="zona ${vozDesfase < 0 ? 'alto' : 'bajo'}"><b>La voz (CH ${ref.c.n} ${ref.c.name}) está ${Math.abs(vozDesfase).toFixed(1)} dB ${vozDesfase < 0 ? 'por encima' : 'por debajo'} de toda la banda</b><div>En vez de mover todos los canales, ${vozDesfase < 0 ? 'baja' : 'sube'} la voz ${Math.abs(mv)} dB. Lo de abajo ya descuenta esto.</div>`
+        + (ctl ? `<div class="ctrlrow" style="display:flex"><button class="sec" onclick="F26Balance.mover(${ref.c.n},${Math.max(-6, Math.min(6, mv))})">${mv > 0 ? 'Subir' : 'Bajar'} la voz ${Math.min(6, Math.abs(mv))} dB</button></div>` : '') + '</div>';
+    }
+    html += fuera.length ? fuera.map(f => {
+      const d = f.rel - f.obj - vozDesfase, mover = Math.round(-d), hacia = mover > 0 ? 'sube' : 'baja';
+      const msg = d > 0 ? 'muy alto: tapa a la voz y a los demás' : 'muy bajo: se pierde en la mezcla';
+      return `<div class="zona ${d > 0 ? 'alto' : 'bajo'}"><b>CH ${f.c.n} ${f.c.name}: ${d > 0 ? '+' : '−'}${Math.abs(d).toFixed(1)} dB</b> <span>respecto a su referencia</span><div>${msg}. Sugerencia: ${hacia} el fader ${Math.abs(mover)} dB (ahora ${isFinite(f.p.fd) ? f.p.fd.toFixed(1) : '—'} dB).</div>`
+        + (ctl ? `<div class="ctrlrow" style="display:flex"><button class="sec" onclick="F26Balance.mover(${f.c.n},${Math.max(-6, Math.min(6, mover))})">${hacia === 'sube' ? 'Subir' : 'Bajar'} ${Math.min(6, Math.abs(mover))} dB</button></div>` : '') + '</div>';
+    }).join('') : '<div class="zona ok"><b>Balance dentro de ±3 dB de la referencia.</b><div>Ningún instrumento se sale de lo esperado respecto a la voz.</div></div>';
+    // grupos
+    const grupo = t => { const g = filas.filter(f => f.t.t === t); if (!g.length) return null; return 10 * Math.log10(g.reduce((s, f) => s + Math.pow(10, f.rel / 10), 0)); };
+    const met = grupo('metal'), per = grupo('perc');
+    if (met != null && !sinVoz && met - vozDesfase > SECC.metal + 3) html += `<div class="zona alto"><b>Sección de metales ${met >= 0 ? '+' : ''}${met.toFixed(1)} dB respecto a la voz</b><div>Sumados, los metales tapan a la voz (referencia: ${SECC.metal} dB). Baja la sección pareja o sube la voz.</div></div>`;
+    if (per != null && !sinVoz && per - vozDesfase > SECC.perc + 3) html += `<div class="zona alto"><b>Percusión sumada ${per >= 0 ? '+' : ''}${per.toFixed(1)} dB respecto a la voz</b><div>La percusión junta está muy cerca de la voz (referencia: ${SECC.perc} dB).</div></div>`;
+    $('baDiag').innerHTML = html + '<div class="hint">Basado en los medidores de la consola (antes del fader) más la posición del fader. No incluye el efecto del cuarto ni de las bocinas.</div>';
+  }
+
+  window.F26Balance = {
+    init() { setInterval(tick, 250); },
+    mover(n, d) { if (!window.F26Control || !F26Control.activo()) { alert('Activa "Control de la consola" arriba.'); return; } F26Control.fader(n, d); },
+  };
+})();
