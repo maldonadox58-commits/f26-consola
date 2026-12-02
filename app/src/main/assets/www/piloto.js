@@ -8,6 +8,19 @@
   const enfriar = new Map();       // canal:tipo -> no tocar antes de…
   const acumFader = new Map(), acumEq = new Map();
   let on = false, log = [], pendientes = [];
+  const compHecho = new Set();     // canales cuyo compresor ya ajustó (una sola vez)
+  let excl = new Set(); try { excl = new Set(JSON.parse(localStorage.getItem('f26_piExcl') || '[]')); } catch (e) {}
+  let exclIni = false;
+  const esPista = c => /m[uú]sic|pista|track/i.test(c.name);
+  const permitido = c => !excl.has(c.n) && !esPista(c);
+  function pintarExcl(Cs) {
+    if (!Cs.length) return;
+    if (!exclIni) { exclIni = true; if (!localStorage.getItem('f26_piExcl')) { Cs.forEach(c => { if (esPista(c) || (c.link && Cs.some(o => o.n !== c.n && o.link && Math.ceil(o.n / 2) === Math.ceil(c.n / 2) && esPista(o)))) excl.add(c.n); }); guardarExcl(); } }
+    const html = Cs.map(c => `<label><input type="checkbox" data-n="${c.n}" ${excl.has(c.n) ? 'checked' : ''}> ${c.n} ${c.name}</label>`).join('');
+    const el = $('piExcl'); if (el.dataset.h !== html) { el.innerHTML = html; el.dataset.h = html;
+      el.querySelectorAll('input').forEach(i => i.onchange = () => { const n = +i.dataset.n; i.checked ? excl.add(n) : excl.delete(n); guardarExcl(); el.dataset.h = ''; }); }
+  }
+  function guardarExcl() { try { localStorage.setItem('f26_piExcl', JSON.stringify([...excl])); } catch (e) {} }
 
   const hora = () => new Date().toLocaleTimeString('es-DO', { hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true });
   function bit(txt, tipo) { log.unshift({ h: hora(), txt, tipo }); log = log.slice(0, 120); $('piLog').innerHTML = log.map(l => `<div style="padding:4px 0;border-bottom:1px solid var(--line)"><span style="color:var(--dim)">${l.h}</span> ${l.tipo === 'auto' ? '🤖' : l.tipo === 'man' ? '✋' : 'ℹ️'} ${l.txt}</div>`).join(''); }
@@ -46,7 +59,7 @@
   function reglaCompresor(Cs) {
     if (!$('piComp').checked) return false;
     for (const c of Cs) {
-      const k = c.cmp; if (!c.comp || !k || k.modelo !== 'std' || k.thr == null || c.mute || !libre(c.n)) continue;
+      const k = c.cmp; if (!c.comp || !k || k.modelo !== 'std' || k.thr == null || c.mute || !libre(c.n) || !permitido(c) || compHecho.has(c.n)) continue;
       const pico = U().picoCanal(c); if (pico == null) continue;
       const thr = U().compThr(k.thr), r = U().compRat(k.ratio), gr = pico > thr ? (pico - thr) * (1 - 1 / r) : 0;
       const obj = /cant|voz|coro|domingo/i.test(c.name) ? 4 : /baj|bass/i.test(c.name) ? 5 : 3;
@@ -55,6 +68,7 @@
         const rs = r < 1.5 ? 3 : r, nThr = Math.max(-56, Math.min(0, pico - obj / (1 - 1 / rs)));
         const gn = U().compGain(k.gain), nGn = Math.max(0, Math.min(28, gn + (obj - gr) * 0.5));
         const b = `line/ch${c.n}/comp`;
+        compHecho.add(c.n);
         return hacer(c.n, [[`${b}/threshold`, U().inv2.thr(nThr)], [`${b}/ratio`, U().inv2.ratio(rs)], [`${b}/gain`, U().inv2.gain(nGn)]],
           `CH ${c.n} ${c.name}: compresor umbral ${thr.toFixed(0)} → ${nThr.toFixed(0)} dB`, gr < 0.5 ? 'no estaba comprimiendo' : `comprimía ≈${gr.toFixed(0)} dB`);
       }
@@ -65,7 +79,7 @@
     if (!$('piFad').checked || !window.F26Balance) return false;
     const bal = F26Balance.estado().filter(b => !b.esRef && b.tipo !== 'pista' && Math.abs(b.dif) > 3).sort((a, b) => Math.abs(b.dif) - Math.abs(a.dif));
     for (const b of bal) {
-      const c = Cs.find(x => x.n === b.n); if (!c || c.mute || !libre(b.n) || !frio(b.n, 'fad')) continue;
+      const c = Cs.find(x => x.n === b.n); if (!c || c.mute || !libre(b.n) || !permitido(c) || !frio(b.n, 'fad')) continue;
       const acum = acumFader.get(b.n) || 0, paso = b.dif > 0 ? -1 : 1;
       if (Math.abs(acum + paso) > 6) continue;
       frio(b.n, 'fad', 8000);
@@ -82,7 +96,7 @@
     const bal = window.F26Balance ? F26Balance.estado() : [];
     for (const z of zonas) {
       if (bal.some(b => !b.esRef && b.dif > 2 && z.pref && z.pref.test(b.name))) continue;   // primero el volumen (lo hace el balance)
-      const cand = Cs.filter(c => !c.mute && c.meter > -40 && libre(c.n) && c.eqOn !== undefined && z.pref && z.pref.test(c.name))
+      const cand = Cs.filter(c => !c.mute && c.meter > -40 && libre(c.n) && permitido(c) && c.eqOn !== undefined && z.pref && z.pref.test(c.name))
         .filter(c => { const [lo, hi] = F26Escuchar.rangoDe(c.name); return z.fz >= lo && z.fz <= hi; })
         .sort((a, b) => b.meter - a.meter);
       for (const c of cand) {
@@ -103,9 +117,10 @@
     if (!on) return;
     if (!C() || !C().activo()) { $('piEstado').textContent = 'esperando Control'; $('piEstado').className = 'pill err'; $('piPensando').textContent = 'Activa "Control de la consola" arriba y conecta la consola.'; return; }
     const Cs = window.F26 ? F26.canales() : [];
-    const sonando = Cs.filter(c => !c.mute && c.meter > -50).length;
+    pintarExcl(Cs);
+    const sonando = Cs.filter(c => !c.mute && c.meter > -50 && permitido(c)).length;
     $('piEstado').textContent = $('piModo').value === 'auto' ? 'automático' : 'sugiriendo'; $('piEstado').className = 'pill ok';
-    if (sonando < 2) { $('piPensando').textContent = 'Esperando a que la banda toque…'; return; }
+    if (sonando < 2) { $('piPensando').textContent = 'Esperando a que toquen al menos 2 instrumentos (la pista sola no cuenta)…'; return; }
     revisarManual(Cs);
     const hizo = reglaCompresor(Cs) || reglaBalance(Cs) || reglaEq(Cs);
     const bloq = [...bloqueo].filter(([, t]) => t > Date.now()).map(([n]) => 'CH ' + n);
@@ -118,7 +133,9 @@
     if (!confirm(`¿Regresar ${cambios.length} parámetros a como estaban antes del piloto?`)) return;
     C().grupo(cambios, 'Piloto: volver al punto de partida');
     bit(`Volví al punto de partida (${cambios.length} parámetros)`, 'info');
-    orig.clear(); escrito.clear(); acumFader.clear(); acumEq.clear();
+    orig.clear(); escrito.clear(); acumFader.clear(); acumEq.clear(); compHecho.clear();
+    on = false; $('piOn').checked = false; $('piEstado').textContent = 'apagado'; $('piEstado').className = 'pill'; $('piPensando').textContent = '';
+    bit('Piloto apagado después de volver al punto de partida', 'info');
   }
 
   window.F26Piloto = {
@@ -126,12 +143,13 @@
       $('piOn').onchange = e => {
         if (e.target.checked && !(C() && C().activo())) { alert('Primero activa "Control de la consola" arriba y conecta la consola.'); e.target.checked = false; return; }
         if (e.target.checked && $('piModo').value === 'auto' && !confirm('El piloto va a mover faders, compresores' + ($('piEq').checked ? ' y EQ' : '') + ' solo, de a poco y con topes. ¿Activar?')) { e.target.checked = false; return; }
-        on = e.target.checked; bit(on ? `Piloto activado (${$('piModo').value === 'auto' ? 'automático' : 'solo sugerir'})` : 'Piloto apagado', 'info');
+        on = e.target.checked; if (on) compHecho.clear(); bit(on ? `Piloto activado (${$('piModo').value === 'auto' ? 'automático' : 'solo sugerir'})` : 'Piloto apagado', 'info');
         if (!on) { $('piEstado').textContent = 'apagado'; $('piEstado').className = 'pill'; $('piPensando').textContent = ''; }
       };
       $('piModo').onchange = () => { pendientes = []; pintarSug(); if (on) bit('Modo: ' + ($('piModo').value === 'auto' ? 'automático' : 'solo sugerir'), 'info'); };
       $('piVolver').onclick = volver;
       setInterval(tick, 2000);
+      setInterval(() => { if (!$('panelPiloto').hidden && window.F26) pintarExcl(F26.canales()); }, 1500);
     },
     aceptar(i) { const p = pendientes.splice(i, 1)[0]; pintarSug(); if (!p) return;
       p.cambios.forEach(([k]) => { if (!orig.has(k)) orig.set(k, C().leer(k)); });
