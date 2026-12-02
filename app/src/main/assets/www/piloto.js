@@ -113,7 +113,8 @@
           if (!i) i = natural.find(libreBanda);
           if (!i) continue;                                         // no hay banda libre: no tocar
           const bd = c.bands[i - 1];
-          const actual = U().eqDb(bd.g), nuevo = Math.max(-15, actual - 1);
+          const actual = U().eqDb(bd.g); if (actual <= -4) continue;   // tope absoluto: nunca más de −4 dB en una banda
+          const nuevo = Math.max(-4, actual - 1);
           const cambios = [[`${base}/eqgain${i}`, nuevo / 30 + 0.5]];
           if (!cerca(i)) cambios.push([`${base}/eqfreq${i}`, Math.log(z.fz / 36) / Math.log(500)]);
           usoBanda.set(c.n + ':' + i, usadaPorMi(i) || z.fz);

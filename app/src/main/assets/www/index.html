@@ -139,7 +139,7 @@
 <body>
 <div id="nonative" class="nonative" hidden>Estás en el navegador: aquí solo funciona el modo demo. Para conectar con la consola usa la APK.</div>
 <header>
-  <div class="logo">F-26 <b>Consola</b></div>
+  <div class="logo">F-26 <b>Consola</b> <span id="ver" style="font-size:11px;color:var(--dim);font-weight:400"></span></div>
   <span id="status" class="pill">desconectado</span>
   <span id="consola" class="pill" hidden></span>
   <div class="conn">
@@ -304,6 +304,7 @@ if (window.NativeNet){
   window.NativeNet=w;
 }
 </script>
+<script src="version.js"></script>
 <script src="ucnet.bundle.js"></script>
 <script src="escuchar.js"></script>
 <script src="medir.js"></script>
@@ -795,12 +796,13 @@ $('tabConsola').onclick = () => tab('c'); $('tabEscuchar').onclick = () => tab('
 F26Escuchar.init(); F26Fase.init(); F26Balance.init(); F26Piloto.init();
 
 // ---------- Inicio ----------
+try { $('ver').textContent = 'v' + (window.F26_VERSION || '?'); } catch(e){}
 try { $('ip').value = localStorage.getItem('f26c_ip') || ''; } catch(e){}
 $('btnCon').onclick = conectar;
 $('btnDemo').onclick = demo;
 $('save').onclick = guardar;
 $('diagShare').onclick = () => { const t='F-26 Consola diagnóstico\n'+DIAG.join('\n'); NATIVE ? NativeNet.share('Diagnóstico F-26 Consola', t) : navigator.clipboard?.writeText(t); };
-dlog('app lista · red nativa: '+(NATIVE?'sí':'no'));
+dlog('app lista · versión '+(window.F26_VERSION||'?')+' · red nativa: '+(NATIVE?'sí':'no'));
 setTimeout(()=>{ const vv=window.visualViewport; dlog(`pantalla: inner ${innerWidth}×${innerHeight} · visible ${vv?Math.round(vv.width)+'×'+Math.round(vv.height):'?'} · screen ${screen.width}×${screen.height} · dpr ${devicePixelRatio}`); }, 500);
 render(); listar(); requestAnimationFrame(meterLoop);
 </script>

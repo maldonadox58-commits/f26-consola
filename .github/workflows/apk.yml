@@ -23,6 +23,9 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Número de versión en la app
+        run: echo "window.F26_VERSION='0.1.${{ github.run_number }}';" > app/src/main/assets/www/version.js
+
       - name: Licencias del SDK
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 
@@ -60,7 +63,9 @@ jobs:
 
       - name: Copiar la pantalla de la app
         shell: bash
-        run: rm -rf desktop/www && cp -r app/src/main/assets/www desktop/www
+        run: |
+          rm -rf desktop/www && cp -r app/src/main/assets/www desktop/www
+          echo "window.F26_VERSION='0.1.${{ github.run_number }} PC';" > desktop/www/version.js
 
       - name: Compilar el .exe
         working-directory: desktop
