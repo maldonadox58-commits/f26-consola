@@ -41,7 +41,7 @@
   let bandsSlow = new Float32Array(ISO.length).fill(-100);
   let bandsPeak = new Float32Array(ISO.length).fill(-100);
   let longSum = new Float64Array(ISO.length), longCount = 0, longRms = 0;  // promedio largo para el diagnóstico
-  let activo = false, ultimoAnalisis = 0, nivelRMS = -100;
+  let activo = false, ultimoAnalisis = 0, nivelRMS = -100, ultimaCorreccion = [];
   // LUFS (filtro K aproximado: shelf +4 dB @1.5 kHz + HPF 38 Hz), por bloques de 100 ms
   let kState = null, blk = [], lufsM = -70, lufsS = -70, lufsI = [];
   // feedback
@@ -182,9 +182,12 @@
       const fb = $('esFb');
       if (alertas.length) {
         fb.hidden = false;
-        fb.innerHTML = '<b>⚠ Posible feedback</b>' + alertas.map(a =>
-          `<div>${fmtHz(a.f)} · ${a.prom.toFixed(0)} dB sobre el fondo → corta en el GEQ la banda <b>${fmtF(nearestISO(a.f))}</b></div>`).join('');
-      } else fb.hidden = true;
+        const clave = alertas.map(a => nearestISO(a.f)).join(',');
+        if (fb.dataset.k !== clave) { fb.dataset.k = clave;
+          fb.innerHTML = '<b>⚠ Posible feedback</b>' + alertas.map(a => { const banda = ISO.indexOf(nearestISO(a.f)) + 1;
+            return `<div>${fmtHz(a.f)} · ${a.prom.toFixed(0)} dB sobre el fondo → GEQ banda <b>${fmtF(nearestISO(a.f))}</b>
+              <button class="mini" style="margin:4px 0 0" onclick="cortarGeq(${banda},-3)">Cortar −3 dB</button></div>`; }).join(''); }
+      } else { fb.hidden = true; fb.dataset.k = ''; }
     }
     requestAnimationFrame(dibujar);
   }
@@ -257,21 +260,40 @@
     const dev = prom.map(v => v - off);
     // Suavizado de 3 bandas para no corregir picos de un solo tercio (el micrófono y el cuarto los exageran)
     const suav = b => { const vs = [b - 1, b, b + 1].filter(k => usar.includes(k)).map(k => dev[k]); return vs.reduce((a, c) => a + c, 0) / vs.length; };
-    let filas = '', cambios = 0;
+    let filas = '', cambios = 0; ultimaCorreccion = [];
     for (const b of usar) {
       const d = dev[b], ds = suav(b);
       let corr = 0;
       if (Math.abs(ds) >= 2) corr = Math.max(-6, Math.min(3, -ds));          // cortar hasta 6 dB, subir máximo 3 dB
       if (ISO[b] < 63 && corr > 0) corr = 0;                                   // no subir sub-graves con GEQ
       corr = Math.round(corr * 2) / 2;
-      if (corr) cambios++;
+      if (corr) { cambios++; ultimaCorreccion.push([b + 1, corr]); }
       filas += `<tr><td>${fmtF(ISO[b])}</td><td>${d >= 0 ? '+' : '−'}${Math.abs(d).toFixed(1)}</td><td class="${corr < 0 ? 'cut' : corr > 0 ? 'boost' : ''}">${corr ? (corr > 0 ? '+' : '−') + Math.abs(corr).toFixed(1) + ' dB' : '—'}</td></tr>`;
     }
     const aviso = nivelProm < -45 ? `<div class="zona bajo"><b>⚠ Nivel muy bajo (${nivelProm.toFixed(0)} dBFS)</b><div>Sube el ruido rosa o la ganancia de la UMC hasta que el RMS esté entre −30 y −20 dBFS; si no, los agudos se confunden con el ruido de fondo.</div></div>` : '';
     $('esDiag').innerHTML = aviso + `<div class="zona ${cambios ? 'alto' : 'ok'}"><b>Respuesta del sistema con ruido rosa</b><div>${cambios ? cambios + ' bandas fuera de ±2 dB. Corrección sugerida para el <b>GEQ del Main</b>:' : 'El sistema está dentro de ±2 dB: no hace falta corregir el GEQ.'}</div></div>`
+      + (cambios ? `<div class="ctrlrow" style="display:flex"><button onclick="aplicarRosa()">Aplicar ${cambios} correcciones al GEQ</button></div>` : '')
       + `<table class="geq"><tr><th>Banda</th><th>Medido (dB)</th><th>GEQ sugerido</th></tr>${filas}</table>`
       + `<div class="hint">Basado en ${Math.round(longCount * 2048 / sr)} s. Referencia plana alineada al promedio de 200 Hz–4 kHz. Cortes máximos de 6 dB y subidas máximas de 3 dB; en graves no sube nada. Mide en 2 o 3 puntos del público antes de aplicar: si una banda solo sale mal en un punto, es el cuarto y no el sistema.</div>`;
   }
+
+  function geqSel() { const sel = $('esGeq'); if (window.F26Control && F26Control.activo()) { const val = sel.value;
+      sel.innerHTML = F26Control.geqDestinos().map(d => `<option value="${d.id}">${d.nombre}</option>`).join(''); if ([...sel.options].some(o => o.value === val)) sel.value = val; }
+    return sel.value; }
+  window.cortarGeq = (banda, db) => {
+    if (!window.F26Control || !F26Control.activo()) { alert('Activa "Control de la consola" arriba (y conecta la consola) para cortar en el GEQ.'); return; }
+    const id = geqSel(), nombre = $('esGeq').selectedOptions[0].textContent, actual = F26Control.geqLeer(id, banda);
+    if (!confirm(`¿Cortar ${Math.abs(db)} dB en el GEQ de ${nombre}, banda ${fmtF(ISO[banda - 1])}?\nAhora: ${actual.toFixed(1)} dB → ${Math.max(-12, actual + db).toFixed(1)} dB`)) return;
+    F26Control.geqAplicar(id, [[banda, db]], `${fmtF(ISO[banda - 1])} ${db} dB`);
+  };
+  window.aplicarRosa = () => {
+    if (!window.F26Control || !F26Control.activo()) { alert('Activa "Control de la consola" arriba (y conecta la consola) para aplicar al GEQ.'); return; }
+    if (!ultimaCorreccion || !ultimaCorreccion.length) return;
+    const id = geqSel(), nombre = $('esGeq').selectedOptions[0].textContent;
+    if (!confirm(`¿Aplicar ${ultimaCorreccion.length} correcciones al GEQ de ${nombre}?\n` + ultimaCorreccion.map(([b, d]) => `${fmtF(ISO[b - 1])}: ${d > 0 ? '+' : ''}${d} dB`).join(', ') + '\n\nSe suman a lo que ya tiene el GEQ. Puedes deshacerlo todo junto.')) return;
+    F26Control.geqAplicar(id, ultimaCorreccion, `ruido rosa (${ultimaCorreccion.length} bandas)`);
+  };
+  $('esGeq') && ($('esGeq').onfocus = geqSel);
 
   window.aplicarCorte = (n, hz, nombre) => {
     if (!window.F26Control || !F26Control.activo()) { alert('Activa "Control de la consola" arriba (y conecta la consola) para aplicar.'); return; }
