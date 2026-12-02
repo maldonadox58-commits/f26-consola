@@ -348,6 +348,10 @@ const UNITY = curve(0);
 const num = v => { if (v == null) return null; if (typeof v === 'number') return v; if (typeof v === 'boolean') return v ? 1 : 0;
   if (v instanceof Uint8Array && v.length >= 4) return new DataView(v.buffer, v.byteOffset, 4).getFloat32(0, true);
   const n = Number(v); return isNaN(n) ? null : n; };
+// Attack 0.2–150 ms y release 2.51–900 ms (rango de UC Surface; 0.5 = 20 ms / 150 ms)
+const ATK = [0.2, 150, Math.log((20 - 0.2) / 149.8) / Math.log(0.5)], REL = [2.51, 900, Math.log((150 - 2.51) / 897.49) / Math.log(0.5)];
+const curvaMs = ([a, b, p]) => ({ ms: v => a + (b - a) * Math.pow(Math.max(0, Math.min(1, v)), p), v: ms => Math.pow(Math.max(0, Math.min(1, (ms - a) / (b - a))), 1 / p) });
+const compAtk = curvaMs(ATK), compRel = curvaMs(REL);
 const gainDb = v => v * 60;                                   // preamp 0…+60 dB, lineal
 const hpfHz  = v => v <= 0.001 ? 0 : 36 * Math.pow(1000/36, v); // HPF 36 Hz…1 kHz, log (0 = apagado)
 const eqHz   = v => 36 * Math.pow(500, v);                     // EQ 36 Hz…18 kHz, log
@@ -382,7 +386,7 @@ function readChannels(){
     ch.comp = !!num(g(`${b}/comp/on`));
     const cm = num(g(`${b}/opt/compmodel`)) || 0;
     ch.cmp = { modelo: cm < 0.05 ? 'std' : cm < 0.15 ? 'tube' : 'fet', raw: cm,
-      thr: num(g(`${b}/comp/threshold`)), ratio: num(g(`${b}/comp/ratio`)), gain: num(g(`${b}/comp/gain`)), peak: num(g(`${b}/comp/peak`)) };
+      thr: num(g(`${b}/comp/threshold`)), ratio: num(g(`${b}/comp/ratio`)), atk: num(g(`${b}/comp/attack`)), rel: num(g(`${b}/comp/release`)), gain: num(g(`${b}/comp/gain`)), peak: num(g(`${b}/comp/peak`)) };
     ch.lim = !!num(g(`${b}/limit/limiteron`));
     ch.gate = !!num(g(`${b}/gate/on`));
     ch.link = !!num(g(`${b}/link`));
@@ -648,7 +652,7 @@ function cortarEn(n, hz, db){ const c = state.channels[n-1]; const i = hz < 1000
   return F26Control.grupo(cambios, `CH ${n} ${c.name}: ${i===2?'L-Mid':'H-Mid'} ${fmtHz(hz)} ${sgn(actual+db)} dB`); }
 window.F26Control.cortarEn = cortarEn;
 window.F26Control.fader = (n, d) => ajFader(n, d);
-window.F26Util = { faderToDb, curve, compThr: v => compThr(v), compRat: v => compRat(v), compGain: v => compGain(v), inv2, eqHz, eqDb, picoCanal: c => picoCanal(c), fmtHz };
+window.F26Util = { compAtk, compRel, faderToDb, curve, compThr: v => compThr(v), compRat: v => compRat(v), compGain: v => compGain(v), inv2, eqHz, eqDb, picoCanal: c => picoCanal(c), fmtHz };
 
 // ---------- GEQ (31 bandas, ±12 dB) · Main = GEQ 7+8 · mezclas 1–6 = GEQ 1–6 ----------
 const geqDb = v => (v - 0.5) * 24, geqInv = db => Math.max(0, Math.min(1, db / 24 + 0.5));
@@ -676,7 +680,7 @@ function pintarComp(c){
     const gr = pico != null && pico > thr ? (pico - thr) * (1 - 1 / r) : 0;
     h = `<b>Compresor estándar</b> · ${c.comp ? 'ON' : 'OFF'}<div class="kv" style="margin-top:6px">
       <div><b>${thr.toFixed(1)} dB</b><span>Umbral</span></div><div><b>${r.toFixed(1)}:1</b><span>Ratio</span></div>
-      <div><b>+${gn.toFixed(1)} dB</b><span>Ganancia</span></div><div class="${gr > 0.5 ? '' : 'off'}"><b>${c.comp && pico != null ? '≈' + gr.toFixed(1) + ' dB' : '—'}</b><span>Comprime (aprox.)</span></div></div>`;
+      <div><b>+${gn.toFixed(1)} dB</b><span>Ganancia</span></div>${k.atk != null ? `<div><b>${compAtk.ms(k.atk).toFixed(1)} ms</b><span>Attack</span></div><div><b>${compRel.ms(k.rel).toFixed(0)} ms</b><span>Release</span></div>` : ''}<div class="${gr > 0.5 ? '' : 'off'}"><b>${c.comp && pico != null ? '≈' + gr.toFixed(1) + ' dB' : '—'}</b><span>Comprime (aprox.)</span></div></div>`;
     if (c.comp && thr > -2) avisos += `<div class="zona alto"><b>No está comprimiendo</b><div>El umbral está en ${thr.toFixed(1)} dB (arriba de todo). El compresor solo le suma +${gn.toFixed(1)} dB de ganancia.</div></div>`;
     else if (c.comp && pico != null && gr > 10) avisos += `<div class="zona alto"><b>Comprime mucho (≈${gr.toFixed(0)} dB)</b><div>Puede sonar aplastado y sin dinámica.</div></div>`;
     if (pico != null){
