@@ -420,14 +420,19 @@ async function conectar(){
   const vistos={}; client.on('data', ({code}) => { vistos[code]=(vistos[code]||0)+1; if(vistos[code]<=2) dlog('mensaje '+code); });
   let pend = false;
   client.on('data', () => { if (pend) return; pend = true; setTimeout(()=>{ pend=false; readChannels(); render(); }, 60); });
+  const gruposVistos = new Set(); let paquetesMed = 0;
   client.on('meter', m => {
-    const inp = m[0x0000];
-    if (Array.isArray(inp)) for (let i=0;i<N_CH && i<inp.length;i++){ const ch = state.channels[i]; ch.meter = meterToDb(inp[i]);
-      const now = Date.now(); ch.picos = (ch.picos || []).filter(p => now - p.t < 10000); if (ch.meter > -60) ch.picos.push({ t: now, v: ch.meter }); }
+    paquetesMed++;
+    const ks = Object.keys(m).filter(k => k !== 'type'); ks.forEach(k => gruposVistos.add(+k));
+    if (paquetesMed === 40) dlog('medidores (40 paquetes): ' + [...gruposVistos].sort((a, b) => a - b).map(k => '0x' + k.toString(16).padStart(4, '0')).join(', ') + ` · canal 1 = ${state.channels[0].meter.toFixed(0)} dB`);
+    // Nivel de entrada: 0x0000 si llega; si no, el primer grupo de entrada disponible (0x0001…0x0006)
+    const now = Date.now();
+    const entrada = [0x0000, 0x0001, 0x0002, 0x0003, 0x0004, 0x0006].map(k => m[k]).find(a => Array.isArray(a) && a.length);
+    if (entrada) for (let i=0;i<N_CH && i<entrada.length;i++){ const ch = state.channels[i]; ch.meter = meterToDb(entrada[i]); ch.tMed = now;
+      ch.picos = (ch.picos || []).filter(p => now - p.t < 10000); if (ch.meter > -60) ch.picos.push({ t: now, v: ch.meter }); }
     const proc = m[0x0005];   // después de gate/comp/EQ/limitador, antes del fader
     if (Array.isArray(proc)) for (let i=0;i<N_CH && i<proc.length;i++) state.channels[i].meterProc = meterToDb(proc[i]);
-    if (!window._grpLog){ window._grpLog = 1; dlog('medidores recibidos: ' + Object.keys(m).filter(k=>k!=='type').map(k=>'0x'+(+k).toString(16).padStart(4,'0')).join(', ')); }
-    const mv = m[0x0700];
+    const mv = m[0x0700] || m[0x0702] || m[0x0703];
     if (Array.isArray(mv) && mv.length){ state.main.meterL = meterToDb(mv[0]); state.main.meterR = meterToDb(mv[1] ?? mv[0]); }
   });
   try {
