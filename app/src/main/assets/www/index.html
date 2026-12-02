@@ -65,9 +65,9 @@
   .gdb{font-size:10px;color:var(--txt);font-variant-numeric:tabular-nums}
   .tag.thpf{min-width:28px;text-align:center}
   .strip{cursor:pointer}
-  .sheet{position:fixed;top:0;left:0;right:0;bottom:0;background:#000a;z-index:20;display:flex;flex-direction:column;justify-content:flex-end;align-items:center}
+  .sheet{display:block;padding:12px 12px 0}
   .sheet[hidden]{display:none}
-  .sheet .box{background:var(--panel);border:1px solid var(--line);border-radius:16px 16px 0 0;width:100%;max-width:720px;max-height:calc(100% - 30px);min-height:200px;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:14px;flex:0 1 auto}
+  .sheet .box{background:var(--panel);border:2px solid #4a3a12;border-radius:14px;width:100%;padding:14px}
   .sheet h2{margin:0;font-size:18px}
   .sheet .sub{color:var(--dim);font-size:12px;margin:2px 0 10px}
   .kv{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:8px 0}
@@ -201,6 +201,15 @@
     4. Con todo sonando, la suma en el cruce debe subir (≈ +6 dB), no hundirse.</div>
   </div>
 </section>
+<div class="sheet" id="sheet" hidden><div class="box">
+  <div style="display:flex;justify-content:space-between;align-items:center"><div><h2 id="shName">—</h2><div class="sub" id="shSub"></div></div>
+  <div style="display:flex;gap:6px"><button class="mini sec" id="shUndo" style="margin:0;display:none">Deshacer</button><button class="mini sec" id="shClose" style="margin:0">Cerrar</button></div></div>
+  <div class="kv" id="shKv"></div>
+  <div class="ctrlrow" id="shCtl"></div>
+  <canvas class="eqc" id="shCurve" width="700" height="170"></canvas>
+  <div class="hint" style="margin-top:4px">Curva aproximada (HPF y Q estimados). Los valores de la tabla son los de la consola.</div>
+  <table class="eq" id="shEq"></table>
+</div></div>
 <main id="panelConsola">
   <div class="strips" id="strips"></div>
   <aside>
@@ -214,15 +223,6 @@
     <button class="mini sec" id="diagShare">Compartir diagnóstico</button>
   </aside>
 </main>
-<div class="sheet" id="sheet" hidden><div class="box">
-  <div style="display:flex;justify-content:space-between;align-items:center"><div><h2 id="shName">—</h2><div class="sub" id="shSub"></div></div>
-  <div style="display:flex;gap:6px"><button class="mini sec" id="shUndo" style="margin:0;display:none">Deshacer</button><button class="mini sec" id="shClose" style="margin:0">Cerrar</button></div></div>
-  <div class="kv" id="shKv"></div>
-  <div class="ctrlrow" id="shCtl"></div>
-  <canvas class="eqc" id="shCurve" width="700" height="170"></canvas>
-  <div class="hint" style="margin-top:4px">Curva aproximada (HPF y Q estimados). Los valores de la tabla son los de la consola.</div>
-  <table class="eq" id="shEq"></table>
-</div></div>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -256,7 +256,9 @@ const N_CH = 16;
 const NATIVE = !!window.NativeNet;
 if (!NATIVE) document.getElementById('nonative').hidden = false;
 const $ = id => document.getElementById(id);
-function toast(t){ const el=$('toast'); el.textContent=t; el.classList.add('show'); clearTimeout(toast.t); toast.t=setTimeout(()=>el.classList.remove('show'),Math.max(2600,t.length*60)); }
+function toast(t){ const el=$('toast'); el.textContent=t;
+  const vv = window.visualViewport; const top = (vv ? vv.pageTop + vv.height : window.scrollY + Math.min(window.innerHeight, screen.height)) - 90;
+  el.style.position='absolute'; el.style.bottom='auto'; el.style.top = Math.max(0, top) + 'px'; el.classList.add('show'); clearTimeout(toast.t); toast.t=setTimeout(()=>el.classList.remove('show'),Math.max(2600,t.length*60)); }
 
 // ---------- Estado ----------
 const state = {
@@ -487,10 +489,11 @@ window.F26Control = { cambiar, grupo, activo: () => control && !!client, inv };
 
 // ---------- Detalle de canal ----------
 let abiertoCh = null;
-function abrirCanal(n){ abiertoCh = n; $('sheet').hidden = false; try { pintarCanal(); } catch(e){ dlog('ficha: ' + e.message); }
+function abrirCanal(n){ tab('c'); abiertoCh = n; $('sheet').hidden = false; try { pintarCanal(); } catch(e){ dlog('ficha: ' + e.message); }
+  try { $('sheet').scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch(e){ $('sheet').scrollIntoView(true); }
   const bx = $('sheet').querySelector('.box'); dlog(`ficha CH ${n} abierta (alto ${bx.offsetHeight}px de ${window.innerHeight}px)`); }
 $('shClose').onclick = () => { abiertoCh = null; $('sheet').hidden = true; };
-$('sheet').onclick = e => { if (e.target.id === 'sheet'){ abiertoCh = null; $('sheet').hidden = true; } };
+
 function pintarCanal(){
   const c = state.channels[abiertoCh-1]; if (!c) return;
   $('shName').textContent = `CH ${c.n} · ${c.name}`;
@@ -658,7 +661,7 @@ function compararRegs(A, B){
 
 // ---------- Pestañas y puente para Escuchar ----------
 window.F26 = { canales: () => state.channels.map(c => ({ ...c, hz: eqHz, db: eqDb, hpfHz: c.hpf > 0.001 ? hpfHz(c.hpf) : 0 })) };
-function tab(n){ $('tabConsola').classList.toggle('on', n==='c'); $('tabEscuchar').classList.toggle('on', n==='e'); $('tabFase').classList.toggle('on', n==='f');
+function tab(n){ if (n !== 'c'){ $('sheet').hidden = true; abiertoCh = null; } $('tabConsola').classList.toggle('on', n==='c'); $('tabEscuchar').classList.toggle('on', n==='e'); $('tabFase').classList.toggle('on', n==='f');
   $('panelConsola').hidden = n!=='c'; $('panelEscuchar').hidden = n!=='e'; $('panelFase').hidden = n!=='f'; }
 $('tabConsola').onclick = () => tab('c'); $('tabEscuchar').onclick = () => tab('e'); $('tabFase').onclick = () => tab('f');
 F26Escuchar.init(); F26Fase.init();
@@ -670,6 +673,7 @@ $('btnDemo').onclick = demo;
 $('save').onclick = guardar;
 $('diagShare').onclick = () => { const t='F-26 Consola diagnóstico\n'+DIAG.join('\n'); NATIVE ? NativeNet.share('Diagnóstico F-26 Consola', t) : navigator.clipboard?.writeText(t); };
 dlog('app lista · red nativa: '+(NATIVE?'sí':'no'));
+setTimeout(()=>{ const vv=window.visualViewport; dlog(`pantalla: inner ${innerWidth}×${innerHeight} · visible ${vv?Math.round(vv.width)+'×'+Math.round(vv.height):'?'} · screen ${screen.width}×${screen.height} · dpr ${devicePixelRatio}`); }, 500);
 render(); listar(); requestAnimationFrame(meterLoop);
 </script>
 </body>
