@@ -61,6 +61,25 @@
   pre{white-space:pre;font-size:11px;background:#0b0d10;padding:8px;border-radius:8px;max-height:260px;overflow:auto;margin:8px 0 0}
   .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#222831;border:1px solid var(--line);padding:10px 14px;border-radius:10px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw;text-align:center}
   .toast.show{opacity:1}
+  .gdb{font-size:10px;color:var(--txt);font-variant-numeric:tabular-nums}
+  .tag.thpf{min-width:28px;text-align:center}
+  .strip{cursor:pointer}
+  .sheet{position:fixed;inset:0;background:#000a;z-index:20;display:flex;align-items:flex-end;justify-content:center}
+  .sheet[hidden]{display:none}
+  .sheet .box{background:var(--panel);border:1px solid var(--line);border-radius:16px 16px 0 0;width:100%;max-width:720px;max-height:92vh;overflow:auto;padding:14px}
+  .sheet h2{margin:0;font-size:18px}
+  .sheet .sub{color:var(--dim);font-size:12px;margin:2px 0 10px}
+  .kv{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:8px 0}
+  .kv div{background:#0b0d10;border:1px solid var(--line);border-radius:8px;padding:6px;text-align:center}
+  .kv b{display:block;font-size:15px}
+  .kv span{font-size:10px;color:var(--dim)}
+  .kv .off b{color:#555}
+  table.eq{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums;margin-top:6px}
+  table.eq th{color:var(--dim);font-weight:600;font-size:11px;text-align:right;padding:4px}
+  table.eq td{text-align:right;padding:5px 4px;border-top:1px solid var(--line)}
+  table.eq td:first-child,table.eq th:first-child{text-align:left}
+  table.eq tr.off td{color:#555}
+  canvas.eqc{width:100%;height:170px;background:#07080a;border-radius:10px;display:block}
   .nonative{background:#3a2a0a;color:#ffd58a;font-size:12px;padding:8px 12px}
   @media (max-width:820px){ main{flex-direction:column} aside{width:100%;flex-basis:auto} }
 </style>
@@ -91,6 +110,14 @@
     <button class="mini sec" id="diagShare">Compartir diagnóstico</button>
   </aside>
 </main>
+<div class="sheet" id="sheet" hidden><div class="box">
+  <div style="display:flex;justify-content:space-between;align-items:center"><div><h2 id="shName">—</h2><div class="sub" id="shSub"></div></div>
+  <button class="mini sec" id="shClose" style="margin:0">Cerrar</button></div>
+  <div class="kv" id="shKv"></div>
+  <canvas class="eqc" id="shCurve" width="700" height="170"></canvas>
+  <div class="hint" style="margin-top:4px">Curva aproximada (HPF y Q estimados). Los valores de la tabla son los de la consola.</div>
+  <table class="eq" id="shEq"></table>
+</div></div>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -127,7 +154,7 @@ function toast(t){ const el=$('toast'); el.textContent=t; el.classList.add('show
 // ---------- Estado ----------
 const state = {
   status:'desconectado', consola:null, demo:false,
-  channels: Array.from({length:N_CH},(_,i)=>({n:i+1,name:`Ch ${i+1}`,volume:0,mute:false,gain:null,phantom:false,hpf:null,meter:-90})),
+  channels: Array.from({length:N_CH},(_,i)=>({n:i+1,name:`Ch ${i+1}`,volume:0,mute:false,gain:null,phantom:false,hpf:null,meter:-90,eqOn:false,bands:[],comp:false,lim:false,gate:false})),
   main:{volume:0,mute:false,meterL:-90,meterR:-90},
 };
 let client = null;
@@ -143,6 +170,18 @@ function faderToDb(v){
 }
 const fmtDb = d => d === -Infinity ? '−∞' : (d>0?'+':'') + d.toFixed(1);
 const UNITY = curve(0);
+// ---- Conversiones calibradas con la 16R de Pedro (1 dic 2026) ----
+const num = v => { if (v == null) return null; if (typeof v === 'number') return v; if (typeof v === 'boolean') return v ? 1 : 0;
+  if (v instanceof Uint8Array && v.length >= 4) return new DataView(v.buffer, v.byteOffset, 4).getFloat32(0, true);
+  const n = Number(v); return isNaN(n) ? null : n; };
+const gainDb = v => v * 60;                                   // preamp 0…+60 dB, lineal
+const hpfHz  = v => v <= 0.001 ? 0 : 36 * Math.pow(1000/36, v); // HPF 36 Hz…1 kHz, log (0 = apagado)
+const eqHz   = v => 36 * Math.pow(500, v);                     // EQ 36 Hz…18 kHz, log
+const eqDb   = v => (v - 0.5) * 30;                             // EQ ±15 dB
+const eqQ    = v => 0.1 * Math.pow(36, v);                      // Q aprox. (0.5 → 0.60)
+const fmtHz  = f => f >= 1000 ? (f/1000).toFixed(f >= 10000 ? 1 : 2).replace(/\.?0+$/,'') + ' kHz' : Math.round(f) + ' Hz';
+const fmtHzS = f => f >= 1000 ? (f/1000).toFixed(1).replace(/\.0$/,'') + 'k' : String(Math.round(f));
+const sgn = (x,d=1) => (x >= 0 ? '+' : '−') + Math.abs(x).toFixed(d);
 const meterToDb = v => (v > 0 ? Math.max(-90, 20*Math.log10(v/65535)) : -90);
 
 // ---------- Consola real ----------
@@ -153,14 +192,21 @@ function readChannels(){
     const b = `line/ch${ch.n}`;
     const user = g(`${b}/username`);
     ch.name = (user && String(user).trim()) || g(`${b}/name`) || `Ch ${ch.n}`;
-    const v = g(`${b}/volume`); if (v != null) ch.volume = Number(v);
-    ch.mute = !!g(`${b}/mute`);
-    const gn = g(`${b}/preampgain`); ch.gain = gn == null ? null : Number(gn);
-    ch.phantom = !!g(`${b}/48v`);
-    const h = g(`${b}/filter/hpf`); ch.hpf = h == null ? null : Number(h);
+    const v = num(g(`${b}/volume`)); if (v != null) ch.volume = v;
+    ch.mute = !!num(g(`${b}/mute`));
+    ch.gain = num(g(`${b}/preampgain`));
+    ch.phantom = !!num(g(`${b}/48v`));
+    ch.hpf = num(g(`${b}/filter/hpf`));
+    ch.eqOn = !!num(g(`${b}/eq/eqallon`));
+    ch.bands = [1,2,3,4].map(i => ({
+      on: !!num(g(`${b}/eq/eqbandon${i}`)), shelf: !!num(g(`${b}/eq/eqbandop${i}`)),
+      f: num(g(`${b}/eq/eqfreq${i}`)), g: num(g(`${b}/eq/eqgain${i}`)), q: num(g(`${b}/eq/eqq${i}`)) }));
+    ch.comp = !!num(g(`${b}/comp/on`));
+    ch.lim = !!num(g(`${b}/limit/limiteron`));
+    ch.gate = !!num(g(`${b}/gate/on`));
   }
-  const mv = g('main/ch1/volume'); if (mv != null) state.main.volume = Number(mv);
-  state.main.mute = !!g('main/ch1/mute');
+  const mv = num(g('main/ch1/volume')); if (mv != null) state.main.volume = mv;
+  state.main.mute = !!num(g('main/ch1/mute'));
 }
 
 async function conectar(){
@@ -209,7 +255,8 @@ function demo(){
   if (client || state.demo){ location.reload(); return; }
   const nombres = ['Voz líder','Coro 1','Coro 2','Coro 3','Trompeta 1','Trompeta 2','Trombón','Saxo','Bajo','Bombo','Redoblante','Overhead','Conga','Güira','Piano L','Piano R'];
   state.demo = true; state.consola = { name:'StudioLive 16R (demo)', ip:'—' };
-  state.channels.forEach((c,i)=>{ c.name=nombres[i]; c.volume=60+Math.round(Math.random()*15); c.gain=.3+Math.random()*.4; c.phantom=i===11; c.hpf=i<8?.35:.1; });
+  state.channels.forEach((c,i)=>{ c.name=nombres[i]; c.volume=60+Math.round(Math.random()*15); c.gain=.05+Math.random()*.3; c.phantom=i===13; c.hpf=i===8||i===9?0:.3+Math.random()*.3; c.eqOn=true; c.comp=i>1; c.lim=i>=4&&i<=7;
+    c.bands=[{on:true,shelf:false,f:.2,g:.5,q:.5},{on:true,shelf:false,f:.35,g:.45+Math.random()*.1,q:.5},{on:true,shelf:false,f:.6,g:.4+Math.random()*.2,q:.5},{on:true,shelf:true,f:.86,g:.55+Math.random()*.1,q:.5}]; });
   state.main.volume = 72;
   setStatus('conectado (demo)'); $('btnDemo').textContent = 'Salir'; render();
   setInterval(()=>{
@@ -234,13 +281,14 @@ function makeStrip(n, isMain){
   el.className = 'strip' + (isMain?' main':'');
   el.innerHTML = `<div class="num">${isMain?'L / R':'CH '+n}</div><div class="name">${isMain?'Main':''}</div>
     <div class="tags">${isMain?'':'<span class="tag t48">48V</span><span class="tag thpf">HPF</span>'}</div>
-    ${isMain?'<div style="height:52px"></div>':'<div class="knob"></div><div class="klabel">Gain</div>'}
+    ${isMain?'<div style="height:52px"></div>':'<div class="knob"></div><div class="gdb">Gain</div>'}
     <div class="fader-area"><div class="meter"><i></i><b></b></div>${isMain?'<div class="meter"><i></i><b></b></div>':''}
       <div class="track"><div class="unity" style="bottom:calc(${UNITY}% * .9 + 5%)"></div><div class="cap"></div></div></div>
     <div class="db">—</div><div class="mute">MUTE</div>`;
   $('strips').appendChild(el);
   const q = s => el.querySelector(s);
-  return { el, name:q('.name'), t48:q('.t48'), thpf:q('.thpf'), knob:q('.knob'), cap:q('.cap'), db:q('.db'), mute:q('.mute'),
+  if (!isMain) el.onclick = () => abrirCanal(n);
+  return { el, name:q('.name'), t48:q('.t48'), thpf:q('.thpf'), knob:q('.knob'), gdb:q('.gdb'), cap:q('.cap'), db:q('.db'), mute:q('.mute'),
     meters:[...el.querySelectorAll('.meter')].map(m=>({i:m.querySelector('i'), b:m.querySelector('b'), peak:-90, t:0})), lastGain:undefined };
 }
 function render(){
@@ -250,6 +298,7 @@ function render(){
   const co = $('consola'); co.hidden = !state.consola; if (state.consola) co.textContent = `${state.consola.name} · ${state.consola.ip}`;
   if (!built){ strips = state.channels.map(c=>makeStrip(c.n,false)); strips.push(makeStrip(0,true)); built = true; }
   state.channels.forEach((c,i)=>setStrip(strips[i], c));
+  if (abiertoCh) pintarCanal();
   setStrip(strips[N_CH], {...state.main, name:'Main'});
 }
 function setStrip(s, c){
@@ -258,7 +307,8 @@ function setStrip(s, c){
   s.db.textContent = fmtDb(faderToDb(c.volume)) + ' dB';
   s.mute.classList.toggle('on', !!c.mute); s.el.classList.toggle('muted', !!c.mute);
   if (s.t48) s.t48.classList.toggle('on48', !!c.phantom);
-  if (s.thpf) s.thpf.classList.toggle('onhpf', c.hpf != null && c.hpf > 0.001);
+  if (s.thpf){ const on = c.hpf != null && c.hpf > 0.001; s.thpf.classList.toggle('onhpf', on); const t = on ? fmtHzS(hpfHz(c.hpf)) : 'HPF'; if (s.thpf.textContent !== t) s.thpf.textContent = t; }
+  if (s.gdb){ const t = c.gain == null ? 'Gain' : sgn(gainDb(c.gain)) + ' dB'; if (s.gdb.textContent !== t) s.gdb.textContent = t; }
   if (s.knob && s.lastGain !== c.gain){ s.knob.innerHTML = knobSvg(c.gain); s.lastGain = c.gain; }
 }
 function setMeter(m, db){
@@ -276,6 +326,57 @@ function meterLoop(){
   requestAnimationFrame(meterLoop);
 }
 
+// ---------- Detalle de canal ----------
+let abiertoCh = null;
+function abrirCanal(n){ abiertoCh = n; $('sheet').hidden = false; pintarCanal(); }
+$('shClose').onclick = () => { abiertoCh = null; $('sheet').hidden = true; };
+$('sheet').onclick = e => { if (e.target.id === 'sheet'){ abiertoCh = null; $('sheet').hidden = true; } };
+function pintarCanal(){
+  const c = state.channels[abiertoCh-1]; if (!c) return;
+  $('shName').textContent = `CH ${c.n} · ${c.name}`;
+  $('shSub').textContent = (c.mute ? 'MUTE · ' : '') + (c.phantom ? '48V · ' : '') + 'Fader ' + fmtDb(faderToDb(c.volume)) + ' dB';
+  const on = c.hpf != null && c.hpf > 0.001;
+  const box = (lbl, val, act=true) => `<div class="${act?'':'off'}"><b>${val}</b><span>${lbl}</span></div>`;
+  $('shKv').innerHTML = box('Ganancia', c.gain==null?'—':sgn(gainDb(c.gain))+' dB')
+    + box('HPF', on ? fmtHz(hpfHz(c.hpf)) : 'Apagado', on)
+    + box('Compresor', c.comp?'ON':'OFF', c.comp) + box('Limitador', c.lim?'ON':'OFF', c.lim);
+  const nombres = ['Low','L-Mid','H-Mid','High'];
+  let h = '<tr><th>Banda</th><th>Frecuencia</th><th>Ganancia</th><th>Q</th></tr>';
+  c.bands.forEach((b,i) => { if (b.f == null) return;
+    const act = c.eqOn && b.on;
+    h += `<tr class="${act?'':'off'}"><td>${nombres[i]}${b.shelf?' (shelf)':''}</td><td>${fmtHz(eqHz(b.f))}</td><td>${sgn(eqDb(b.g))} dB</td><td>${b.shelf?'—':eqQ(b.q).toFixed(2)}</td></tr>`; });
+  if (!c.eqOn) h += '<tr class="off"><td colspan="4">EQ apagado en este canal</td></tr>';
+  $('shEq').innerHTML = h;
+  dibujarCurva(c);
+}
+// Respuesta aproximada con filtros RBJ a 48 kHz
+function magBiquad(bq, f){ const w = 2*Math.PI*f/48000, c1=Math.cos(w), c2=Math.cos(2*w), s1=Math.sin(w), s2=Math.sin(2*w);
+  const [b0,b1,b2,a0,a1,a2] = bq;
+  const nr=b0+b1*c1+b2*c2, ni=-(b1*s1+b2*s2), dr=a0+a1*c1+a2*c2, di=-(a1*s1+a2*s2);
+  return 10*Math.log10((nr*nr+ni*ni)/(dr*dr+di*di)); }
+function bqPeak(f0,gdb,Q){ const A=Math.pow(10,gdb/40), w=2*Math.PI*f0/48000, al=Math.sin(w)/(2*Q), c=Math.cos(w); return [1+al*A,-2*c,1-al*A,1+al/A,-2*c,1-al/A]; }
+function bqShelf(f0,gdb,high){ const A=Math.pow(10,gdb/40), w=2*Math.PI*f0/48000, c=Math.cos(w), al=Math.sin(w)/2*Math.SQRT2, r=2*Math.sqrt(A)*al;
+  return high ? [A*((A+1)+(A-1)*c+r), -2*A*((A-1)+(A+1)*c), A*((A+1)+(A-1)*c-r), (A+1)-(A-1)*c+r, 2*((A-1)-(A+1)*c), (A+1)-(A-1)*c-r]
+              : [A*((A+1)-(A-1)*c+r), 2*A*((A-1)-(A+1)*c), A*((A+1)-(A-1)*c-r), (A+1)+(A-1)*c+r, -2*((A-1)+(A+1)*c), (A+1)+(A-1)*c-r]; }
+function bqHpf(f0){ const w=2*Math.PI*f0/48000, c=Math.cos(w), al=Math.sin(w)/(2*0.7071); return [(1+c)/2,-(1+c),(1+c)/2,1+al,-2*c,1-al]; }
+function dibujarCurva(c){
+  const cv = $('shCurve'), x = cv.getContext('2d'), W = cv.width, H = cv.height;
+  x.clearRect(0,0,W,H);
+  const fx = f => Math.log(f/20)/Math.log(1000)*W, dy = d => H/2 - d/18*(H/2-8);
+  x.strokeStyle='#1d2229'; x.fillStyle='#5d6672'; x.font='11px system-ui'; x.lineWidth=1;
+  [50,100,200,500,1000,2000,5000,10000].forEach(f=>{ x.beginPath(); x.moveTo(fx(f),0); x.lineTo(fx(f),H); x.stroke(); x.fillText(fmtHzS(f),fx(f)+2,H-4); });
+  [-12,-6,0,6,12].forEach(d=>{ x.beginPath(); x.moveTo(0,dy(d)); x.lineTo(W,dy(d)); x.strokeStyle = d===0?'#3a414c':'#1d2229'; x.stroke(); x.fillText((d>0?'+':'')+d,4,dy(d)-2); });
+  const filtros = [];
+  if (c.hpf != null && c.hpf > 0.001){ const b=bqHpf(hpfHz(c.hpf)); filtros.push(b, b); }
+  if (c.eqOn) c.bands.forEach((b,i)=>{ if (!b.on || b.f == null) return; const f0=eqHz(b.f), gd=eqDb(b.g);
+    filtros.push(b.shelf ? bqShelf(f0, gd, i===3) : bqPeak(f0, gd, eqQ(b.q))); });
+  x.beginPath(); x.strokeStyle='#f2a516'; x.lineWidth=2.5;
+  for (let px=0; px<=W; px+=2){ const f = 20*Math.pow(1000, px/W); let d = 0; for (const bq of filtros) d += magBiquad(bq, f);
+    const y = Math.max(2, Math.min(H-2, dy(d))); px===0 ? x.moveTo(px,y) : x.lineTo(px,y); }
+  x.stroke();
+  if (c.eqOn) c.bands.forEach((b,i)=>{ if (!b.on || b.f == null) return; x.beginPath(); x.fillStyle='#fff'; x.arc(fx(eqHz(b.f)), dy(eqDb(b.g)), 6, 0, 7); x.fill(); x.fillStyle='#111'; x.font='bold 9px system-ui'; x.fillText(i+1, fx(eqHz(b.f))-3, dy(eqDb(b.g))+3); });
+}
+
 // ---------- Registro ----------
 const KEY = 'f26c_registros';
 const leer = () => { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch(e){ return []; } };
@@ -284,7 +385,7 @@ const pad = x => String(x).padStart(2,'0');
 const fechaBonita = iso => new Date(iso).toLocaleString('es-DO',{day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit',hour12:true});
 function resumenTexto(r){
   return `F-26 Consola — ${r.nota || 'Registro'}\n${fechaBonita(r.fecha)}\n\n` + r.canales.map(c =>
-    `${String(c.n).padStart(2)}  ${c.name.padEnd(14)} ${fmtDb(faderToDb(c.volume)).padStart(6)} dB${c.mute?'  MUTE':''}${c.phantom?'  48V':''}`).join('\n')
+    `${String(c.n).padStart(2)}  ${c.name.padEnd(10).slice(0,10)} fader ${fmtDb(faderToDb(c.volume)).padStart(5)}  gain ${c.gain==null?'  —':sgn(gainDb(c.gain)).padStart(5)}  HPF ${c.hpf>0.001?fmtHzS(hpfHz(c.hpf)).padStart(4):'off '}${c.mute?'  MUTE':''}${c.phantom?'  48V':''}`).join('\n')
     + `\n\nMain ${fmtDb(faderToDb(r.main.volume))} dB`;
 }
 function guardar(){
