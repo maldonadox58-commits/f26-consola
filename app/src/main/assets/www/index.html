@@ -182,6 +182,8 @@
   <div class="card">
     <div class="row"><b style="font-size:15px">Diagnóstico</b>
       <select id="esModo" style="flex:1"><option value="mezcla">Mezcla (música / banda)</option><option value="rosa">Ruido rosa (medir el sistema)</option></select></div>
+    <div class="row" style="margin-top:8px"><span class="hint" style="margin:0">Comparar contra:</span><select id="esObj"><option value="vivo">Curva típica de mezcla en vivo</option></select></div>
+    <div class="row" style="margin-top:6px"><button id="esAprender" class="sec">Aprender de lo que suena (30 s)</button></div>
     <div class="row" style="margin-top:8px"><button id="esAnalizar">Analizar</button><button id="esAuto15" class="sec">Medir 15 s y ajustar solo</button></div>
     <div id="esDiag"><div class="hint">Toca <b>Escuchar</b> con la banda tocando, espera 10–20 s y luego <b>Analizar mezcla</b>. Las sugerencias cruzan lo que se oye con los nombres, medidores y EQ de la consola.</div></div>
   </div>
@@ -196,7 +198,7 @@
       <div style="margin:8px 0 0 26px;display:flex;flex-direction:column;gap:6px;font-size:13px">
         <label><input type="checkbox" id="piFad" checked> Balance de faders (máx. ±6 dB, pasos de 1 dB)</label>
         <label><input type="checkbox" id="piComp" checked> Compresores (umbral según el pico real)</label>
-        <label><input type="checkbox" id="piEq"> EQ de canales (pasos de 1 dB: corta donde sobra, máx. −4 dB; quita cortes donde falta)</label>
+        <label><input type="checkbox" id="piEq"> EQ de canales (pasos de 1 dB: corta donde sobra, máx. −6 dB; quita cortes donde falta)</label>
       </div>
     </div>
     <div style="margin-top:10px"><b style="font-size:13px">Canales que el piloto NO toca</b>

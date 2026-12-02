@@ -241,6 +241,36 @@
     requestAnimationFrame(dibujar);
   }
 
+  // ---------- Curva objetivo (contra qué se compara) ----------
+  let objetivo = 'vivo', refCurva = null;
+  try { const g = JSON.parse(localStorage.getItem('f26_ref') || 'null'); if (g && g.curva && g.curva.length === ISO.length) refCurva = g; } catch (e) {}
+  function refDb(b) {
+    if (objetivo === 'rosa') return 0;
+    if (objetivo === 'ref' && refCurva) return refCurva.curva[b];
+    return -1.5 * Math.log2(ISO[b] / 1000);
+  }
+  function pintarObj() {
+    const sel = $('esObj'); if (!sel) return;
+    sel.innerHTML = '<option value="vivo">Curva típica de mezcla en vivo</option><option value="rosa">Ruido rosa (plano)</option>' +
+      (refCurva ? `<option value="ref">Referencia aprendida: ${refCurva.nombre}</option>` : '');
+    sel.value = objetivo === 'ref' && !refCurva ? 'vivo' : objetivo;
+  }
+  function aprender() {
+    if (!activo && !iniciar()) return;
+    const nombre = prompt('Nombre de la referencia (ej. canción o "ruido rosa YouTube"):', 'Referencia') || 'Referencia';
+    reset(); const b = $('esAprender'); b.disabled = true; let t = 30;
+    const iv = setInterval(() => { b.textContent = `Aprendiendo… ${t}s`; if (--t < 0) { clearInterval(iv); b.disabled = false; b.textContent = 'Aprender de lo que suena (30 s)';
+      if (longCount < 40 || longRms / Math.max(1, longCount) < -50) { alert('No llegó suficiente señal. Sube el volumen y vuelve a intentar.'); return; }
+      const prom = Array.from(longSum, v => 10 * Math.log10(v / longCount + 1e-14));
+      const centro = ISO.map((f, k) => k).filter(k => ISO[k] >= 200 && ISO[k] <= 4000);
+      const m = centro.reduce((a, k) => a + prom[k], 0) / centro.length;
+      refCurva = { nombre, curva: prom.map(v => Math.max(-40, v - m)), fecha: new Date().toISOString() };
+      try { localStorage.setItem('f26_ref', JSON.stringify(refCurva)); } catch (e) {}
+      objetivo = 'ref'; pintarObj();
+      $('esDiag').innerHTML = `<div class="zona ok"><b>✓ Referencia "${nombre}" guardada</b><div>A partir de ahora el diagnóstico y el piloto comparan contra esta curva. Desajusta el EQ y mira si lo regresan.</div></div>`;
+    } }, 1000);
+  }
+
   // ---------- Diagnóstico de la mezcla ----------
   const ZONAS = [
     { n: 'Sub / graves', pref: /baj|bass|bomb|kick/i, lo: 31.5, hi: 80, msgAlto: 'Sobran graves: retumba y tapa la mezcla.', msgBajo: 'Faltan graves: la mezcla suena flaca.' },
@@ -262,7 +292,7 @@
     if (longCount < 40) { $('esDiag').innerHTML = '<div class="hint">Deja escuchando la mezcla al menos 10 segundos con la banda tocando y vuelve a tocar <b>Analizar mezcla</b>.</div>'; return; }
     const prom = Array.from(longSum, s => 10 * Math.log10(s / longCount + 1e-14));
     // Curva objetivo: caída suave de −1.5 dB por octava desde 1 kHz (tipo mezcla en vivo)
-    const ref = b => -1.5 * Math.log2(ISO[b] / 1000);
+    const ref = refDb;
     const idx = ISO.map((f, b) => b).filter(b => ISO[b] >= 31.5 && ISO[b] <= 12500);
     const off = idx.reduce((s, b) => s + (prom[b] - ref(b)), 0) / idx.length;
     const dev = b => prom[b] - ref(b) - off;
@@ -304,7 +334,7 @@
       html += `<div class="zona ${d > 0 ? 'alto' : 'bajo'}"><b>${z.n}: ${d > 0 ? '+' : '−'}${Math.abs(d).toFixed(1)} dB</b> <span>(peor en ${fmtF(fz)})</span><div>${d > 0 ? z.msgAlto : z.msgBajo}</div>${sug}</div>`;
     }
     if (!hall) html = '<div class="zona ok"><b>Balance tonal dentro de ±3 dB.</b><div>No se ve ninguna zona fuera de lugar respecto a la curva de referencia.</div></div>';
-    $('esDiag').innerHTML = avisoNivel + html + `<div class="hint">Basado en ${Math.round(longCount * 2048 / sr)} s de audio. Curva de referencia: caída suave de 1.5 dB por octava. Las sugerencias usan los nombres, medidores y EQ actuales de la consola.</div>`;
+    $('esDiag').innerHTML = avisoNivel + html + `<div class="hint">Basado en ${Math.round(longCount * 2048 / sr)} s de audio. Comparado contra: ${objetivo === 'rosa' ? 'ruido rosa (plano)' : objetivo === 'ref' && refCurva ? 'referencia «' + refCurva.nombre + '»' : 'curva típica en vivo (−1.5 dB/oct)'}. Las sugerencias usan los nombres, medidores y EQ actuales de la consola.</div>`;
   }
 
   // ---------- Ruido rosa: medir el sistema contra una curva plana ----------
@@ -391,6 +421,8 @@
       $('esReset').onclick = reset;
       $('esAutoFb').onchange = e => { if (e.target.checked && !(window.F26Control && F26Control.activo())) { alert('Primero activa "Control de la consola" arriba y conecta la consola.'); e.target.checked = false; return; } autoFb = e.target.checked; if (autoFb && !activo) iniciar(); };
       $('esAutoRest').onclick = quitarAutos;
+      pintarObj(); $('esObj').onchange = e => { objetivo = e.target.value; };
+      $('esAprender').onclick = aprender;
       $('esAuto15').onclick = auto15;
       $('esAnalizar').onclick = () => ($('esModo').value === 'rosa' ? medirRosa() : diagnosticar());
       $('esModo').onchange = () => { $('esDiag').innerHTML = '<div class="hint">' + ($('esModo').value === 'rosa' ? 'Pon ruido rosa por el sistema, toca <b>Reiniciar</b>, espera 10–20 s y toca <b>Analizar</b>.' : 'Deja escuchar la mezcla 10–20 s y toca <b>Analizar</b>.') + '</div>'; };
@@ -399,13 +431,20 @@
     parar, iniciar, capturando: () => activo,
     zonas() {
       if (!activo || nivelRMS < -50 || bandsSlow.some(v => v < -99)) return [];
-      const ref = b => -1.5 * Math.log2(ISO[b] / 1000);
+      const ref = refDb;
       const idx = ISO.map((f, b) => b).filter(b => ISO[b] >= 31.5 && ISO[b] <= 12500);
       const off = idx.reduce((s, b) => s + (bandsSlow[b] - ref(b)), 0) / idx.length;
       const dev = b => bandsSlow[b] - ref(b) - off;
       return ZONAS.map(z => { const bs = idx.filter(b => ISO[b] >= z.lo && ISO[b] <= z.hi); const d = bs.reduce((s, b) => s + dev(b), 0) / bs.length;
-        const peor = bs.reduce((a, b) => dev(b) > dev(a) ? b : a); return { n: z.n, pref: z.pref, d, fz: ISO[peor], lo: z.lo, hi: z.hi }; });
+        const peor = bs.reduce((a, b) => dev(b) > dev(a) ? b : a), hueco = bs.reduce((a, b) => dev(b) < dev(a) ? b : a);
+        // Con referencia exacta (aprendida o ruido rosa) se mira la banda peor; con la curva genérica, el promedio de la zona
+        const exacto = objetivo !== 'vivo';
+        const dz = exacto ? (Math.abs(dev(peor)) >= Math.abs(dev(hueco)) ? dev(peor) : dev(hueco)) : d;
+        const fz = dz >= 0 ? ISO[peor] : ISO[hueco];
+        return { n: z.n, pref: z.pref, d: dz, prom: d, fz, lo: z.lo, hi: z.hi }; });
     },
     rangoDe,
+    umbral() { return objetivo === 'vivo' ? 4 : 2.5; },
+    objetivo: () => objetivo,
   };
 })();

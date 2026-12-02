@@ -92,7 +92,8 @@
   }
   function reglaEq(Cs) {
     if (!$('piEq').checked || !window.F26Escuchar) return false;
-    const zonas = F26Escuchar.zonas().filter(z => Math.abs(z.d) > 4).sort((a, b) => Math.abs(b.d) - Math.abs(a.d));
+    const um = F26Escuchar.umbral ? F26Escuchar.umbral() : 4;
+    const zonas = F26Escuchar.zonas().filter(z => Math.abs(z.d) > um).sort((a, b) => Math.abs(b.d) - Math.abs(a.d));
     const bal = window.F26Balance ? F26Balance.estado() : [];
     const cubre = (c, z) => esPista(c) || (z.pref && z.pref.test(c.name) && (() => { const [lo, hi] = F26Escuchar.rangoDe(c.name); return z.fz >= lo && z.fz <= hi; })());
     for (const z of zonas) {
@@ -103,7 +104,7 @@
         const base = `line/ch${c.n}/eq`;
         if (z.d > 0) {
           // sobra la zona: cortar 1 dB en la banda media más cercana
-          const acum = acumEq.get(c.n) || 0; if (acum <= -4) continue;
+          const acum = acumEq.get(c.n) || 0; if (acum <= -6) continue;
           // Elegir banda: la que ya está en esa zona, o una libre (plana) en el orden natural; nunca mover una banda ocupada
           const natural = z.fz < 120 ? [1, 2] : z.fz < 1000 ? [2, 1, 3] : z.fz < 5000 ? [3, 2, 4] : [4, 3];
           const cerca = k => { const bd = c.bands[k - 1]; return bd && bd.f != null && Math.abs(Math.log2(U().eqHz(bd.f) / z.fz)) < 0.5; };
@@ -113,14 +114,14 @@
           if (!i) i = natural.find(libreBanda);
           if (!i) continue;                                         // no hay banda libre: no tocar
           const bd = c.bands[i - 1];
-          const actual = U().eqDb(bd.g); if (actual <= -4) continue;   // tope absoluto: nunca más de −4 dB en una banda
-          const nuevo = Math.max(-4, actual - 1);
+          const actual = U().eqDb(bd.g); if (actual <= -6) continue;   // tope absoluto: nunca más de −6 dB en una banda
+          const nuevo = Math.max(-6, actual - 1);
           const cambios = [[`${base}/eqgain${i}`, nuevo / 30 + 0.5]];
           if (!cerca(i)) cambios.push([`${base}/eqfreq${i}`, Math.log(z.fz / 36) / Math.log(500)]);
           usoBanda.set(c.n + ':' + i, usadaPorMi(i) || z.fz);
           cambios.push([`${base}/eqbandon${i}`, 1], [`${base}/eqallon`, 1]);
           frio(c.n, 'eq', 15000);
-          if (hacer(c.n, cambios, `CH ${c.n} ${c.name}: EQ ${['Low','L-Mid','H-Mid','High'][i - 1]} ${U().fmtHz(z.fz)} ${actual.toFixed(1)} → ${nuevo.toFixed(1)} dB`, `${z.n} cargada +${z.d.toFixed(1)} dB`)) acumEq.set(c.n, acum - 1);
+          if (hacer(c.n, cambios, `CH ${c.n} ${c.name}: EQ ${['Low','L-Mid','H-Mid','High'][i - 1]} ${U().fmtHz(cerca(i) ? U().eqHz(bd.f) : z.fz)} ${actual.toFixed(1)} → ${nuevo.toFixed(1)} dB`, `${z.n} cargada +${z.d.toFixed(1)} dB`)) acumEq.set(c.n, acum - 1);
           return true;
         } else {
           // falta la zona: si este canal tiene un corte cerca, quitárselo de a 1 dB (sin pasar de 0)
