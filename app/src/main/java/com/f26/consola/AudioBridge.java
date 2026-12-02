@@ -74,76 +74,91 @@ public class AudioBridge {
 
     /**
      * Empieza a capturar. deviceId = -1 para el predeterminado (si hay USB, se prefiere USB).
-     * Devuelve "" si arrancó, o el error.
+     * Prueba varias combinaciones (frecuencia, fuente, canales) hasta que Android acepte una.
+     * Devuelve "" si arrancó, o el detalle de lo que falló.
      */
     @JavascriptInterface
     public String start(int deviceId, int sampleRate, int channels) {
         stop();
         if (!hasPermission()) return "sin permiso de micrófono";
-        try {
-            int chMask = channels >= 2 ? AudioFormat.CHANNEL_IN_STEREO : AudioFormat.CHANNEL_IN_MONO;
-            int min = AudioRecord.getMinBufferSize(sampleRate, chMask, AudioFormat.ENCODING_PCM_16BIT);
-            if (min <= 0) return "formato no soportado (" + sampleRate + " Hz, " + channels + " canales)";
-            int src = MediaRecorder.AudioSource.UNPROCESSED; // sin control automático de ganancia
-            AudioRecord r = null;
-            try {
-                r = new AudioRecord(src, sampleRate, chMask, AudioFormat.ENCODING_PCM_16BIT, Math.max(min, 16384) * 2);
-                if (r.getState() != AudioRecord.STATE_INITIALIZED) { r.release(); r = null; }
-            } catch (Exception e) { r = null; }
-            if (r == null) {
-                r = new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, sampleRate, chMask, AudioFormat.ENCODING_PCM_16BIT, Math.max(min, 16384) * 2);
-            }
-            if (r.getState() != AudioRecord.STATE_INITIALIZED) { r.release(); return "no pude abrir la entrada de audio"; }
-
-            // Entrada preferida
-            AudioManager am = (AudioManager) act.getSystemService(Context.AUDIO_SERVICE);
-            AudioDeviceInfo chosen = null;
-            for (AudioDeviceInfo d : am.getDevices(AudioManager.GET_DEVICES_INPUTS)) {
-                if (deviceId >= 0 && d.getId() == deviceId) chosen = d;
-                if (deviceId < 0 && chosen == null &&
-                        (d.getType() == AudioDeviceInfo.TYPE_USB_DEVICE || d.getType() == AudioDeviceInfo.TYPE_USB_HEADSET)) chosen = d;
-            }
-            if (chosen != null) r.setPreferredDevice(chosen);
-
-            rec = r;
-            running = true;
-            final int nch = channels >= 2 ? 2 : 1;
-            final int sr = sampleRate;
-            final String devName = chosen != null ? String.valueOf(chosen.getProductName()) : "micrófono del teléfono";
-            th = new Thread(() -> {
-                final int frames = 2048;
-                short[] buf = new short[frames * nch];
-                ByteBuffer bb = ByteBuffer.allocate(frames * nch * 2).order(ByteOrder.LITTLE_ENDIAN);
-                try {
-                    rec.startRecording();
-                    AudioDeviceInfo routed = Build.VERSION.SDK_INT >= 24 ? rec.getRoutedDevice() : null;
-                    String rn = routed != null ? String.valueOf(routed.getProductName()) : devName;
-                    js("window.__f26onAudioInfo&&window.__f26onAudioInfo(" + JSONObject.quote(rn) + "," + nch + "," + sr + ")");
-                    while (running) {
-                        int n = rec.read(buf, 0, buf.length);
-                        if (n <= 0) continue;
-                        if (busy) continue; // JS atrasado: se salta este bloque
-                        bb.clear();
-                        for (int i = 0; i < n; i++) bb.putShort(buf[i]);
-                        String b64 = Base64.encodeToString(bb.array(), 0, n * 2, Base64.NO_WRAP);
-                        busy = true;
-                        act.runOnUiThread(() -> web.evaluateJavascript(
-                                "window.__f26onAudio&&window.__f26onAudio('" + b64 + "'," + nch + "," + sr + ")",
-                                v -> busy = false));
-                    }
-                } catch (Exception e) {
-                    js("window.__f26onAudioInfo&&window.__f26onAudioInfo(" + JSONObject.quote("error: " + e.getMessage()) + ",0,0)");
-                } finally {
-                    try { rec.stop(); } catch (Exception ignored) { }
-                    try { rec.release(); } catch (Exception ignored) { }
-                }
-            }, "f26-audio");
-            th.setDaemon(true);
-            th.start();
-            return "";
-        } catch (Exception e) {
-            return "error: " + e.getMessage();
+        AudioManager am = (AudioManager) act.getSystemService(Context.AUDIO_SERVICE);
+        AudioDeviceInfo chosen = null;
+        for (AudioDeviceInfo d : am.getDevices(AudioManager.GET_DEVICES_INPUTS)) {
+            if (deviceId >= 0 && d.getId() == deviceId) chosen = d;
+            if (deviceId < 0 && chosen == null &&
+                    (d.getType() == AudioDeviceInfo.TYPE_USB_DEVICE || d.getType() == AudioDeviceInfo.TYPE_USB_HEADSET)) chosen = d;
         }
+        int[] rates = {sampleRate, 48000, 44100, 96000};
+        int[] sources = {MediaRecorder.AudioSource.UNPROCESSED, MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                MediaRecorder.AudioSource.MIC, MediaRecorder.AudioSource.DEFAULT, MediaRecorder.AudioSource.CAMCORDER};
+        int[] chans = channels >= 2 ? new int[]{2, 1} : new int[]{1};
+        StringBuilder fallos = new StringBuilder();
+        AudioRecord r = null; int okRate = 0, okCh = 0, okSrc = 0;
+        outer:
+        for (int ch : chans) {
+            for (int rate : rates) {
+                for (int src : sources) {
+                    int mask = ch == 2 ? AudioFormat.CHANNEL_IN_STEREO : AudioFormat.CHANNEL_IN_MONO;
+                    int min = AudioRecord.getMinBufferSize(rate, mask, AudioFormat.ENCODING_PCM_16BIT);
+                    if (min <= 0) { fallos.append(rate).append("/").append(ch).append("ch sin buffer; "); continue; }
+                    AudioRecord t = null;
+                    try {
+                        t = new AudioRecord(src, rate, mask, AudioFormat.ENCODING_PCM_16BIT, Math.max(min * 4, 16384));
+                        if (t.getState() == AudioRecord.STATE_INITIALIZED) {
+                            if (chosen != null) t.setPreferredDevice(chosen);
+                            r = t; okRate = rate; okCh = ch; okSrc = src; break outer;
+                        }
+                        fallos.append(rate).append("/").append(ch).append("ch/src").append(src).append(" no inicia; ");
+                    } catch (Exception e) {
+                        fallos.append(rate).append("/").append(ch).append("ch/src").append(src).append(" ").append(e.getClass().getSimpleName()).append("; ");
+                    }
+                    if (t != null) try { t.release(); } catch (Exception ignored) { }
+                }
+            }
+        }
+        if (r == null) return "no pude abrir la entrada de audio: " + fallos;
+
+        rec = r;
+        running = true;
+        final int nch = okCh;
+        final int sr = okRate;
+        final int fuente = okSrc;
+        final String devName = chosen != null ? String.valueOf(chosen.getProductName()) : "micrófono del teléfono";
+        th = new Thread(() -> {
+            final int frames = 2048;
+            short[] buf = new short[frames * nch];
+            ByteBuffer bb = ByteBuffer.allocate(frames * nch * 2).order(ByteOrder.LITTLE_ENDIAN);
+            try {
+                rec.startRecording();
+                if (rec.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
+                    js("window.__f26onAudioInfo&&window.__f26onAudioInfo(" + JSONObject.quote("error: la entrada no empezó a grabar (¿otra app usa el micrófono?)") + ",0,0)");
+                    return;
+                }
+                AudioDeviceInfo routed = rec.getRoutedDevice();
+                String rn = routed != null ? String.valueOf(routed.getProductName()) : devName;
+                js("window.__f26onAudioInfo&&window.__f26onAudioInfo(" + JSONObject.quote(rn + " · fuente " + fuente) + "," + nch + "," + sr + ")");
+                while (running) {
+                    int n = rec.read(buf, 0, buf.length);
+                    if (n <= 0) continue;
+                    if (busy) continue;
+                    bb.clear();
+                    for (int i = 0; i < n; i++) bb.putShort(buf[i]);
+                    String b64 = Base64.encodeToString(bb.array(), 0, n * 2, Base64.NO_WRAP);
+                    busy = true;
+                    act.runOnUiThread(() -> web.evaluateJavascript(
+                            "window.__f26onAudio&&window.__f26onAudio('" + b64 + "'," + nch + "," + sr + ")",
+                            v -> busy = false));
+                }
+            } catch (Exception e) {
+                js("window.__f26onAudioInfo&&window.__f26onAudioInfo(" + JSONObject.quote("error: " + e.getMessage()) + ",0,0)");
+            } finally {
+                try { rec.stop(); } catch (Exception ignored) { }
+                try { rec.release(); } catch (Exception ignored) { }
+            }
+        }, "f26-audio");
+        th.setDaemon(true);
+        th.start();
+        return "";
     }
 
     @JavascriptInterface
