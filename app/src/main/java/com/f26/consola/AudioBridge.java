@@ -129,7 +129,13 @@ public class AudioBridge {
             short[] buf = new short[frames * nch];
             ByteBuffer bb = ByteBuffer.allocate(frames * nch * 2).order(ByteOrder.LITTLE_ENDIAN);
             try {
-                rec.startRecording();
+                // La entrada puede tardar en liberarse (grabación anterior u otra app): reintentar unos segundos
+                for (int intento = 0; intento < 12 && running; intento++) {
+                    try { rec.startRecording(); } catch (Exception ignored) { }
+                    if (rec.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) break;
+                    try { rec.stop(); } catch (Exception ignored) { }
+                    try { Thread.sleep(400); } catch (InterruptedException ignored) { }
+                }
                 if (rec.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
                     js("window.__f26onAudioInfo&&window.__f26onAudioInfo(" + JSONObject.quote("error: la entrada no empezó a grabar (¿otra app usa el micrófono?)") + ",0,0)");
                     return;
@@ -167,7 +173,7 @@ public class AudioBridge {
         Thread t = th;
         th = null;
         if (t != null) {
-            try { t.join(500); } catch (InterruptedException ignored) { }
+            try { t.join(1500); } catch (InterruptedException ignored) { }
         }
         rec = null;
         busy = false;

@@ -40,8 +40,8 @@
   let bandsFast = new Float32Array(ISO.length).fill(-100);
   let bandsSlow = new Float32Array(ISO.length).fill(-100);
   let bandsPeak = new Float32Array(ISO.length).fill(-100);
-  let longSum = new Float64Array(ISO.length), longCount = 0, longRms = 0;  // promedio largo para el diagnóstico
-  let activo = false, ultimoAnalisis = 0, nivelRMS = -100, ultimaCorreccion = [], bloqueN = 0;
+  let longSum = new Float64Array(ISO.length), longCount = 0, longRms = 0, varS = new Float64Array(ISO.length), varS2 = new Float64Array(ISO.length), varN = 0;  // promedio largo para el diagnóstico
+  let activo = false, ultimoAnalisis = 0, nivelRMS = -100, ultimaCorreccion = [], bloqueN = 0, esRosa = false;
   // LUFS (filtro K aproximado: shelf +4 dB @1.5 kHz + HPF 38 Hz), por bloques de 100 ms
   let kState = null, blk = [], lufsM = -70, lufsS = -70, lufsI = [];
   // feedback
@@ -120,7 +120,7 @@
       bandsPeak[b] = Math.max(db, bandsPeak[b] - 0.15);
       if (db > -80) { longSum[b] += Math.pow(10, db / 10); }
     }
-    if (nivelRMS > -70) { longCount++; longRms += nivelRMS; }
+    if (nivelRMS > -70) { longCount++; longRms += nivelRMS; varN++; for (let b = 0; b < ISO.length; b++) { varS[b] += bandsFast[b]; varS2[b] += bandsFast[b] * bandsFast[b]; } }
     detectarFeedback(mag, df);
   }
 
@@ -319,8 +319,14 @@
       if (corr) { cambios++; ultimaCorreccion.push([b + 1, corr]); }
       filas += `<tr><td>${fmtF(ISO[b])}</td><td>${d >= 0 ? '+' : '−'}${Math.abs(d).toFixed(1)}</td><td class="${corr < 0 ? 'cut' : corr > 0 ? 'boost' : ''}">${corr ? (corr > 0 ? '+' : '−') + Math.abs(corr).toFixed(1) + ' dB' : '—'}</td></tr>`;
     }
-    const aviso = nivelProm < -45 ? `<div class="zona bajo"><b>⚠ Nivel muy bajo (${nivelProm.toFixed(0)} dBFS)</b><div>Sube el ruido rosa o la ganancia de la UMC hasta que el RMS esté entre −30 y −20 dBFS; si no, los agudos se confunden con el ruido de fondo.</div></div>` : '';
-    $('esDiag').innerHTML = aviso + `<div class="zona ${cambios ? 'alto' : 'ok'}"><b>Respuesta del sistema con ruido rosa</b><div>${cambios ? cambios + ' bandas fuera de ±2 dB. Corrección sugerida para el <b>GEQ del Main</b>:' : 'El sistema está dentro de ±2 dB: no hace falta corregir el GEQ.'}</div></div>`
+    // ¿Es ruido rosa? El ruido es estable: cada banda varía ~1–2 dB. La música varía mucho más.
+    const bs = ISO.map((f, b) => b).filter(b => ISO[b] >= 100 && ISO[b] <= 8000);
+    const variacion = varN > 10 ? bs.reduce((a, b) => { const m = varS[b] / varN; return a + Math.sqrt(Math.max(0, varS2[b] / varN - m * m)); }, 0) / bs.length : 99;
+    esRosa = variacion < 3;
+    if (!esRosa) { ultimaCorreccion = []; cambios = 0; }
+    const avisoRosa = esRosa ? '' : `<div class="zona alto"><b>⚠ Esto no parece ruido rosa</b><div>La señal varía ${variacion.toFixed(1)} dB en promedio por banda (el ruido rosa varía menos de 3 dB). Con música o voz esta medición no sirve, así que <b>no se aplica nada al GEQ</b>. Pon ruido rosa por las bocinas y vuelve a medir.</div></div>`;
+    const aviso = avisoRosa + (nivelProm < -45 ? `<div class="zona bajo"><b>⚠ Nivel muy bajo (${nivelProm.toFixed(0)} dBFS)</b><div>Sube el ruido rosa o la ganancia de la UMC hasta que el RMS esté entre −30 y −20 dBFS; si no, los agudos se confunden con el ruido de fondo.</div></div>` : '');
+    $('esDiag').innerHTML = aviso + `` + (esRosa ? `<div class="zona ${cambios ? 'alto' : 'ok'}"><b>Respuesta del sistema con ruido rosa</b><div>${cambios ? cambios + ' bandas fuera de ±2 dB. Corrección sugerida para el <b>GEQ del Main</b>:' : 'El sistema está dentro de ±2 dB: no hace falta corregir el GEQ.'}</div></div>` : '')
       + (cambios ? `<div class="ctrlrow" style="display:flex"><button onclick="aplicarRosa()">Aplicar ${cambios} correcciones al GEQ</button></div>` : '')
       + `<table class="geq"><tr><th>Banda</th><th>Medido (dB)</th><th>GEQ sugerido</th></tr>${filas}</table>`
       + `<div class="hint">Basado en ${Math.round(longCount * 2048 / sr)} s. Referencia plana alineada al promedio de 200 Hz–4 kHz. Cortes máximos de 6 dB y subidas máximas de 3 dB; en graves no sube nada. Mide en 2 o 3 puntos del público antes de aplicar: si una banda solo sale mal en un punto, es el cuarto y no el sistema.</div>`;
@@ -365,7 +371,7 @@
     return true;
   }
   function parar() { if (NA) NA.stop(); activo = false; setEstado('detenido'); $('esBtn').textContent = 'Escuchar'; }
-  function reset() { bandsPeak.fill(-100); bandsSlow.fill(-100); longSum = new Float64Array(ISO.length); longCount = 0; longRms = 0; lufsI = []; fbCand.clear(); alertas = []; }
+  function reset() { bandsPeak.fill(-100); bandsSlow.fill(-100); longSum = new Float64Array(ISO.length); longCount = 0; longRms = 0; varS = new Float64Array(ISO.length); varS2 = new Float64Array(ISO.length); varN = 0; lufsI = []; fbCand.clear(); alertas = []; }
 
   document.addEventListener('DOMContentLoaded', () => {});
   window.F26Escuchar = {
