@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>F-26 Consola</title>
+<style>
+  :root{
+    --bg:#0d0f12; --panel:#15181d; --line:#232831; --txt:#e6e9ee; --dim:#7d8694;
+    --acc:#f2a516; --ok:#3ccf7a; --warn:#f2c94c; --bad:#ef4b4b; --mute:#c0392b;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.3 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  header{background:#0d0f12f0;border-bottom:1px solid var(--line);padding:10px 12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .logo{font-weight:800;letter-spacing:.5px;font-size:16px}
+  .logo b{color:var(--acc)}
+  .pill{font-size:12px;padding:3px 9px;border-radius:99px;background:var(--panel);border:1px solid var(--line);color:var(--dim)}
+  .pill.ok{color:var(--ok);border-color:#1f5a3a}
+  .pill.err{color:var(--bad);border-color:#5a1f1f}
+  .ro{font-size:11px;color:var(--dim);width:100%}
+  .conn{display:flex;gap:6px;width:100%}
+  .conn input{flex:1;min-width:0;padding:9px;border-radius:8px;border:1px solid var(--line);background:#0b0d10;color:var(--txt);font-size:14px}
+  .conn button{width:auto;margin:0;padding:9px 12px;font-size:13px}
+  main{padding:12px;display:flex;gap:12px;align-items:flex-start}
+  .strips{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;flex:1;scroll-snap-type:x proximity}
+  .strip{scroll-snap-align:start;flex:0 0 78px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 6px;display:flex;flex-direction:column;align-items:center;gap:6px}
+  .strip.main{flex-basis:96px;border-color:#4a3a12}
+  .num{font-size:11px;color:var(--dim)}
+  .name{font-weight:700;font-size:12px;text-align:center;height:30px;display:flex;align-items:center;justify-content:center;overflow:hidden;line-height:1.15;hyphens:auto;overflow-wrap:anywhere}
+  .tags{display:flex;gap:3px;min-height:16px}
+  .tag{font-size:9px;font-weight:700;padding:1px 4px;border-radius:3px;background:#222;color:#555}
+  .tag.on48{background:#5a1f1f;color:#ffb3b3}
+  .tag.onhpf{background:#1d3a5a;color:#a8d1ff}
+  .knob{width:40px;height:40px}
+  .knob svg{width:100%;height:100%}
+  .klabel{font-size:10px;color:var(--dim)}
+  .fader-area{display:flex;gap:5px;height:210px;align-items:stretch}
+  .meter{width:8px;background:#07080a;border-radius:3px;position:relative;overflow:hidden}
+  .meter i{position:absolute;left:0;right:0;bottom:0;height:100%;background:linear-gradient(to top,var(--ok) 0 65%,var(--warn) 65% 85%,var(--bad) 85%);clip-path:inset(var(--clip,100%) 0 0 0)}
+  .meter b{position:absolute;left:0;right:0;height:2px;background:#fff;opacity:.8}
+  .track{width:26px;background:#07080a;border-radius:4px;position:relative}
+  .track::before{content:"";position:absolute;left:50%;top:6px;bottom:6px;width:2px;background:#2a2f38;transform:translateX(-50%)}
+  .unity{position:absolute;left:2px;right:2px;height:1px;background:var(--acc);opacity:.6}
+  .cap{position:absolute;left:1px;right:1px;height:22px;border-radius:3px;background:linear-gradient(#cfd5dc,#7e8792);border:1px solid #444;transform:translateY(50%);transition:bottom .12s}
+  .cap::after{content:"";position:absolute;left:3px;right:3px;top:50%;height:2px;background:#222}
+  .db{font-size:11px;font-variant-numeric:tabular-nums}
+  .mute{width:100%;font-size:11px;font-weight:800;text-align:center;padding:4px 0;border-radius:5px;background:#1d2026;color:#555}
+  .mute.on{background:var(--mute);color:#fff}
+  .strip.muted .name{opacity:.5}
+  aside{flex:0 0 290px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px}
+  aside h3{margin:0 0 8px;font-size:14px}
+  aside input{width:100%;padding:9px;border-radius:8px;border:1px solid var(--line);background:#0b0d10;color:var(--txt);font-size:14px}
+  button{cursor:pointer;border:0;border-radius:8px;padding:10px 12px;font-weight:700;background:var(--acc);color:#111;width:100%;margin-top:8px;font-size:14px}
+  button.sec{background:#232831;color:var(--txt)}
+  button.mini{width:auto;padding:6px 10px;font-size:12px;margin:6px 6px 0 0}
+  .reg{margin-top:12px;max-height:320px;overflow:auto}
+  .reg .it{padding:8px 4px;border-bottom:1px solid var(--line);font-size:13px}
+  .reg .it.sel{background:#1b1f25}
+  .reg small{color:var(--dim);display:block}
+  .hint{font-size:11px;color:var(--dim);margin-top:10px}
+  pre{white-space:pre;font-size:11px;background:#0b0d10;padding:8px;border-radius:8px;max-height:260px;overflow:auto;margin:8px 0 0}
+  .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#222831;border:1px solid var(--line);padding:10px 14px;border-radius:10px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw;text-align:center}
+  .toast.show{opacity:1}
+  .nonative{background:#3a2a0a;color:#ffd58a;font-size:12px;padding:8px 12px}
+  @media (max-width:820px){ main{flex-direction:column} aside{width:100%;flex-basis:auto} }
+</style>
+</head>
+<body>
+<div id="nonative" class="nonative" hidden>Estás en el navegador: aquí solo funciona el modo demo. Para conectar con la consola usa la APK.</div>
+<header>
+  <div class="logo">F-26 <b>Consola</b></div>
+  <span id="status" class="pill">desconectado</span>
+  <span id="consola" class="pill" hidden></span>
+  <div class="conn">
+    <input id="ip" inputmode="decimal" placeholder="IP de la consola (opcional)">
+    <button id="btnCon">Conectar</button>
+    <button id="btnDemo" class="sec">Demo</button>
+  </div>
+  <span class="ro">🔒 Solo lectura: no cambia nada en la consola</span>
+</header>
+<main>
+  <div class="strips" id="strips"></div>
+  <aside>
+    <h3>Registro de canales</h3>
+    <input id="nota" placeholder="Nota (ej. Ensayo Proa Naval — salón)">
+    <button id="save">Guardar registro ahora</button>
+    <div class="hint">Guarda nombres, faders, mutes, ganancia, 48V y HPF. El volcado completo de la consola (EQ, compresor, envíos) se guarda en <b>Descargas/F26-Consola</b>.</div>
+    <div class="reg" id="reg"></div>
+  </aside>
+</main>
+<div class="toast" id="toast"></div>
+
+<script src="ucnet.bundle.js"></script>
+<script>
+const N_CH = 16;
+const NATIVE = !!window.NativeNet;
+if (!NATIVE) document.getElementById('nonative').hidden = false;
+const $ = id => document.getElementById(id);
+function toast(t){ const el=$('toast'); el.textContent=t; el.classList.add('show'); clearTimeout(toast.t); toast.t=setTimeout(()=>el.classList.remove('show'),2600); }
+
+// ---------- Estado ----------
+const state = {
+  status:'desconectado', consola:null, demo:false,
+  channels: Array.from({length:N_CH},(_,i)=>({n:i+1,name:`Ch ${i+1}`,volume:0,mute:false,gain:null,phantom:false,hpf:null,meter:-90})),
+  main:{volume:0,mute:false,meterL:-90,meterR:-90},
+};
+let client = null;
+
+// ---------- Fader (0–100) a dB: inversa de la curva de la consola ----------
+const curve = x => 72.5204177782 + 2.473473992*x + 0.026567557*x*x + 0.0000880866*x*x*x;
+function faderToDb(v){
+  if (!(v > 0)) return -Infinity;
+  if (v >= 100) return 10;
+  let lo=-84, hi=10;
+  for (let i=0;i<40;i++){ const m=(lo+hi)/2; (curve(m) < v ? lo=m : hi=m); }
+  return (lo+hi)/2;
+}
+const fmtDb = d => d === -Infinity ? '−∞' : (d>0?'+':'') + d.toFixed(1);
+const UNITY = curve(0);
+const meterToDb = v => (v > 0 ? Math.max(-90, 20*Math.log10(v/65535)) : -90);
+
+// ---------- Consola real ----------
+const g = k => { try { return client.state.get(k); } catch(e){ return undefined; } };
+function readChannels(){
+  if (!client) return;
+  for (const ch of state.channels){
+    const b = `line/ch${ch.n}`;
+    const user = g(`${b}/username`);
+    ch.name = (user && String(user).trim()) || g(`${b}/name`) || `Ch ${ch.n}`;
+    const v = g(`${b}/volume`); if (v != null) ch.volume = Number(v);
+    ch.mute = !!g(`${b}/mute`);
+    const gn = g(`${b}/preampgain`); ch.gain = gn == null ? null : Number(gn);
+    ch.phantom = !!g(`${b}/48v`);
+    const h = g(`${b}/filter/hpf`); ch.hpf = h == null ? null : Number(h);
+  }
+  const mv = g('main/ch1/volume'); if (mv != null) state.main.volume = Number(mv);
+  state.main.mute = !!g('main/ch1/mute');
+}
+
+async function conectar(){
+  if (!NATIVE){ toast('Para conectar con la consola usa la APK'); return; }
+  if (client || state.demo){ location.reload(); return; }   // "Desconectar"
+  const { Client } = window.UCNet;
+  let ip = $('ip').value.trim();
+  $('btnCon').textContent = 'Desconectar';
+  if (!ip){
+    setStatus('buscando consola en la red…');
+    let found = [];
+    try { found = await Client.discover(8000); } catch(e){ console.warn(e); }
+    const dev = found.find(d => /16R|StudioLive/i.test(d.name||'')) || found[0];
+    if (!dev){ setStatus('no encontré la consola: escribe su IP'); $('btnCon').textContent='Conectar'; return; }
+    ip = dev.ip; state.consola = { name: dev.name || 'StudioLive', ip, serial: dev.serial };
+    $('ip').value = ip;
+  } else {
+    state.consola = { name:'StudioLive', ip };
+  }
+  try { localStorage.setItem('f26c_ip', ip); } catch(e){}
+  setStatus(`conectando a ${ip}…`);
+  const slow = setTimeout(()=>{ if (!/^conectado/.test(state.status)) toast('No responde. Revisa que el teléfono y la consola estén en el mismo router, y cierra UC Surface en los otros equipos.'); }, 10000);
+
+  client = new Client({ host: ip, port: 53000 }, { autoreconnect: true, logLevel: 'warn' });
+  client.on('connected', () => { clearTimeout(slow); setStatus('conectado'); readChannels(); render(); });
+  client.on('reconnecting', () => setStatus('reconectando…'));
+  client.on('closed', () => setStatus('conexión cerrada'));
+  let pend = false;
+  client.on('data', () => { if (pend) return; pend = true; setTimeout(()=>{ pend=false; readChannels(); render(); }, 60); });
+  client.on('meter', m => {
+    const inp = m[0x0000];
+    if (Array.isArray(inp)) for (let i=0;i<N_CH && i<inp.length;i++) state.channels[i].meter = meterToDb(inp[i]);
+    const mv = m[0x0700];
+    if (Array.isArray(mv) && mv.length){ state.main.meterL = meterToDb(mv[0]); state.main.meterR = meterToDb(mv[1] ?? mv[0]); }
+  });
+  try {
+    await client.connect();
+    try { await client.meterSubscribe(); } catch(e){ toast('Medidores no disponibles: ' + e.message); }
+  } catch(e){ setStatus('error: ' + e.message); }
+}
+
+// ---------- Demo ----------
+function demo(){
+  if (client || state.demo){ location.reload(); return; }
+  const nombres = ['Voz líder','Coro 1','Coro 2','Coro 3','Trompeta 1','Trompeta 2','Trombón','Saxo','Bajo','Bombo','Redoblante','Overhead','Conga','Güira','Piano L','Piano R'];
+  state.demo = true; state.consola = { name:'StudioLive 16R (demo)', ip:'—' };
+  state.channels.forEach((c,i)=>{ c.name=nombres[i]; c.volume=60+Math.round(Math.random()*15); c.gain=.3+Math.random()*.4; c.phantom=i===11; c.hpf=i<8?.35:.1; });
+  state.main.volume = 72;
+  setStatus('conectado (demo)'); $('btnDemo').textContent = 'Salir'; render();
+  setInterval(()=>{
+    const t = Date.now()/1000;
+    state.channels.forEach((c,i)=>{ c.meter = c.mute ? -90 : -30 + 18*Math.abs(Math.sin(t*(0.7+i*0.13))) - Math.random()*6; });
+    state.main.meterL = -14 + Math.random()*6; state.main.meterR = -14 + Math.random()*6;
+  }, 80);
+}
+
+// ---------- Pantalla ----------
+function setStatus(s){ state.status = s; render(); }
+let built = false, strips = [];
+function knobSvg(f){
+  if (f == null) return '<svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="15" fill="#0b0d10" stroke="#2a2f38" stroke-width="3"/></svg>';
+  const a0=-225, a1=a0+270*Math.max(0,Math.min(1,f));
+  const p=a=>[20+15*Math.cos(a*Math.PI/180),20+15*Math.sin(a*Math.PI/180)];
+  const [x0,y0]=p(a0),[x1,y1]=p(a1),large=(a1-a0)>180?1:0;
+  return `<svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="15" fill="#0b0d10" stroke="#2a2f38" stroke-width="3"/><path d="M${x0} ${y0} A15 15 0 ${large} 1 ${x1} ${y1}" fill="none" stroke="#f2a516" stroke-width="3" stroke-linecap="round"/></svg>`;
+}
+function makeStrip(n, isMain){
+  const el = document.createElement('div');
+  el.className = 'strip' + (isMain?' main':'');
+  el.innerHTML = `<div class="num">${isMain?'L / R':'CH '+n}</div><div class="name">${isMain?'Main':''}</div>
+    <div class="tags">${isMain?'':'<span class="tag t48">48V</span><span class="tag thpf">HPF</span>'}</div>
+    ${isMain?'<div style="height:52px"></div>':'<div class="knob"></div><div class="klabel">Gain</div>'}
+    <div class="fader-area"><div class="meter"><i></i><b></b></div>${isMain?'<div class="meter"><i></i><b></b></div>':''}
+      <div class="track"><div class="unity" style="bottom:calc(${UNITY}% * .9 + 5%)"></div><div class="cap"></div></div></div>
+    <div class="db">—</div><div class="mute">MUTE</div>`;
+  $('strips').appendChild(el);
+  const q = s => el.querySelector(s);
+  return { el, name:q('.name'), t48:q('.t48'), thpf:q('.thpf'), knob:q('.knob'), cap:q('.cap'), db:q('.db'), mute:q('.mute'),
+    meters:[...el.querySelectorAll('.meter')].map(m=>({i:m.querySelector('i'), b:m.querySelector('b'), peak:-90, t:0})), lastGain:undefined };
+}
+function render(){
+  const st = $('status');
+  st.textContent = state.status;
+  st.className = 'pill ' + (/^conectado/.test(state.status) ? 'ok' : /error|no encontr|cerrada/.test(state.status) ? 'err' : '');
+  const co = $('consola'); co.hidden = !state.consola; if (state.consola) co.textContent = `${state.consola.name} · ${state.consola.ip}`;
+  if (!built){ strips = state.channels.map(c=>makeStrip(c.n,false)); strips.push(makeStrip(0,true)); built = true; }
+  state.channels.forEach((c,i)=>setStrip(strips[i], c));
+  setStrip(strips[N_CH], {...state.main, name:'Main'});
+}
+function setStrip(s, c){
+  if (s.name.textContent !== c.name) s.name.textContent = c.name;
+  s.cap.style.bottom = `calc(${Math.max(0,Math.min(100,c.volume))}% * .9 + 5%)`;
+  s.db.textContent = fmtDb(faderToDb(c.volume)) + ' dB';
+  s.mute.classList.toggle('on', !!c.mute); s.el.classList.toggle('muted', !!c.mute);
+  if (s.t48) s.t48.classList.toggle('on48', !!c.phantom);
+  if (s.thpf) s.thpf.classList.toggle('onhpf', c.hpf != null && c.hpf > 0.001);
+  if (s.knob && s.lastGain !== c.gain){ s.knob.innerHTML = knobSvg(c.gain); s.lastGain = c.gain; }
+}
+function setMeter(m, db){
+  const pct = Math.max(0, Math.min(100, (db+60)/60*100));
+  m.i.style.setProperty('--clip', (100-pct) + '%');
+  const now = performance.now();
+  if (db > m.peak || now - m.t > 1500){ m.peak = db; m.t = now; }
+  m.b.style.bottom = Math.max(0, Math.min(100, (m.peak+60)/60*100)) + '%';
+}
+function meterLoop(){
+  if (built){
+    state.channels.forEach((c,i)=>setMeter(strips[i].meters[0], c.meter));
+    setMeter(strips[N_CH].meters[0], state.main.meterL); setMeter(strips[N_CH].meters[1], state.main.meterR);
+  }
+  requestAnimationFrame(meterLoop);
+}
+
+// ---------- Registro ----------
+const KEY = 'f26c_registros';
+const leer = () => { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch(e){ return []; } };
+const escribir = l => localStorage.setItem(KEY, JSON.stringify(l));
+const pad = x => String(x).padStart(2,'0');
+const fechaBonita = iso => new Date(iso).toLocaleString('es-DO',{day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit',hour12:true});
+function resumenTexto(r){
+  return `F-26 Consola — ${r.nota || 'Registro'}\n${fechaBonita(r.fecha)}\n\n` + r.canales.map(c =>
+    `${String(c.n).padStart(2)}  ${c.name.padEnd(14)} ${fmtDb(faderToDb(c.volume)).padStart(6)} dB${c.mute?'  MUTE':''}${c.phantom?'  48V':''}`).join('\n')
+    + `\n\nMain ${fmtDb(faderToDb(r.main.volume))} dB`;
+}
+function guardar(){
+  if (!/^conectado/.test(state.status)){ toast('Conecta la consola (o el demo) primero'); return; }
+  const now = new Date();
+  const id = `${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+  const r = { id, fecha: now.toISOString(), nota: $('nota').value.trim(), consola: state.consola,
+    canales: state.channels.map(({meter, ...c}) => c), main: { volume: state.main.volume, mute: state.main.mute } };
+  const l = leer(); l.unshift(r); escribir(l.slice(0, 200));
+  let msg = 'Registro guardado';
+  if (client && NATIVE){
+    let completo = null;
+    try { const d = client.dumpState(); const pick = o => o && typeof o === 'object' ? { line:o.line, main:o.main, aux:o.aux, fxreturn:o.fxreturn } : null;
+          completo = { internal: pick(d.internal), cache: pick(d.cache) }; } catch(e){ completo = { error: e.message }; }
+    const ruta = NativeNet.saveFile(`F26_${id}.json`, JSON.stringify({ ...r, completo }, null, 1));
+    msg += ruta ? ` · completo en ${ruta}` : ' (no pude escribir el archivo completo)';
+  }
+  $('nota').value = ''; listar(); toast(msg);
+}
+let abierto = null;
+function listar(){
+  const l = leer(), el = $('reg');
+  el.innerHTML = l.length ? '' : '<div class="hint">Todavía no hay registros.</div>';
+  for (const r of l){
+    const d = document.createElement('div');
+    d.className = 'it' + (abierto === r.id ? ' sel' : '');
+    d.innerHTML = `${r.nota || 'Sin nota'}<small>${fechaBonita(r.fecha)}</small>`;
+    d.onclick = () => { abierto = abierto === r.id ? null : r.id; listar(); };
+    if (abierto === r.id){
+      const pre = document.createElement('pre'); pre.textContent = resumenTexto(r); d.appendChild(pre);
+      const b1 = document.createElement('button'); b1.className='mini'; b1.textContent='Compartir';
+      b1.onclick = e => { e.stopPropagation(); NATIVE ? NativeNet.share('Registro F-26 Consola', resumenTexto(r)) : navigator.clipboard?.writeText(resumenTexto(r)).then(()=>toast('Copiado')); };
+      const b2 = document.createElement('button'); b2.className='mini sec'; b2.textContent='Borrar';
+      b2.onclick = e => { e.stopPropagation(); if (confirm('¿Borrar este registro?')){ escribir(leer().filter(x=>x.id!==r.id)); abierto=null; listar(); } };
+      d.appendChild(b1); d.appendChild(b2);
+    }
+    el.appendChild(d);
+  }
+}
+
+// ---------- Inicio ----------
+try { $('ip').value = localStorage.getItem('f26c_ip') || ''; } catch(e){}
+$('btnCon').onclick = conectar;
+$('btnDemo').onclick = demo;
+$('save').onclick = guardar;
+render(); listar(); requestAnimationFrame(meterLoop);
+</script>
+</body>
+</html>

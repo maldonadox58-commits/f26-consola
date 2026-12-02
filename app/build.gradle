@@ -1,0 +1,41 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'com.f26.consola'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.f26.consola'
+        minSdk 24
+        targetSdk 34
+        versionCode Integer.parseInt(System.getenv('VERSION_CODE') ?: '1')
+        versionName "0.1." + (System.getenv('VERSION_CODE') ?: '1')
+    }
+
+    signingConfigs {
+        f26 {
+            storeFile file('f26.keystore')
+            storePassword 'f26consola'
+            keyAlias 'f26'
+            keyPassword 'f26consola'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.f26
+        }
+        debug { signingConfig signingConfigs.f26 }
+    }
+
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

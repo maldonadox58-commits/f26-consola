@@ -1,0 +1,64 @@
+package com.f26.consola;
+
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.content.Context;
+import android.net.wifi.WifiManager;
+import android.os.Bundle;
+import android.view.WindowManager;
+import android.webkit.WebChromeClient;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+
+public class MainActivity extends Activity {
+    private WebView web;
+    private NetBridge bridge;
+    private WifiManager.MulticastLock lock;
+
+    @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        // Pantalla siempre encendida mientras se mezcla
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+
+        // Necesario para recibir el broadcast de búsqueda de la consola
+        try {
+            WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            if (wm != null) {
+                lock = wm.createMulticastLock("f26consola");
+                lock.setReferenceCounted(false);
+                lock.acquire();
+            }
+        } catch (Exception ignored) { }
+
+        web = new WebView(this);
+        web.setBackgroundColor(0xFF0D0F12);
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setAllowFileAccess(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        web.setWebViewClient(new WebViewClient());
+        web.setWebChromeClient(new WebChromeClient());
+
+        bridge = new NetBridge(this, web);
+        web.addJavascriptInterface(bridge, "NativeNet");
+        setContentView(web);
+        web.loadUrl("file:///android_asset/www/index.html");
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (web != null && web.canGoBack()) web.goBack();
+        else super.onBackPressed();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (bridge != null) bridge.closeAll();
+        if (lock != null && lock.isHeld()) lock.release();
+        super.onDestroy();
+    }
+}
