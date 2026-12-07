@@ -91,7 +91,7 @@
   function mostrarDelay() {
     const ms = delay / sr * 1000;
     $('fdDelay').textContent = ms.toFixed(2) + ' ms';
-    $('fdDist').textContent = (ms * 0.343).toFixed(2) + ' m';
+    $('fdDist').textContent = (ms * (window.F26Clima ? F26Clima.vel() : 343) / 1000).toFixed(2) + ' m' + (window.F26Clima ? ` (a ${Math.round(F26Clima.estado().t)} °C)` : '');
     $('fdPol').textContent = polaridad < 0 ? 'INVERTIDA' : 'Normal';
     $('fdPol').parentElement.classList.toggle('alerta', polaridad < 0);
   }

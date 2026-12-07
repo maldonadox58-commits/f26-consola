@@ -199,7 +199,7 @@
         <label><input type="checkbox" id="piFad" checked> Balance de faders (pasos de 3 dB, máx. ±9 dB)</label>
         <label><input type="checkbox" id="piPan" checked> Paneos (abre metales, percusión y coros si están todos al centro; voz, bajo y bombo al centro)</label>
         <label><input type="checkbox" id="piComp" checked> Compresores (umbral según el pico real)</label>
-        <label><input type="checkbox" id="piEq"> EQ de canales (pasos de 1 dB: corta donde sobra, máx. −6 dB; quita cortes donde falta)</label>
+        <label><input type="checkbox" id="piEq" checked> EQ de canales (pasos de 1 dB: corta donde sobra, máx. −6 dB; quita cortes donde falta)</label>
       </div>
     </div>
     <div style="margin-top:10px"><b style="font-size:13px">Canales que el piloto NO toca</b>
@@ -211,7 +211,7 @@
   <div class="card"><b>Bitácora</b><div id="piLog" style="font-size:12px;margin-top:6px;max-height:320px;overflow:auto"></div></div>
   <div class="card"><b>Qué hace y qué no</b><div class="hint" style="font-size:13px;line-height:1.5;margin-top:4px">
     Prioridad: 1) compresores que no comprimen o aplastan · 2) instrumentos fuera de balance respecto a la voz · 3) EQ: corta zonas cargadas y quita cortes donde falta (si el EQ está permitido).<br>
-    <b>Nunca</b> toca: mutes, la voz de referencia, los canales marcados abajo (la pista viene marcada; desmárcala para probar con música), el Main, el GEQ ni los monitores. El feedback lo maneja la pestaña Escuchar.<br>
+    <b>Nunca</b> toca: mutes, la voz de referencia, los canales marcados abajo, ni los monitores. Del GEQ del Main solo toca los agudos por clima (si está marcado). El feedback lo maneja la pestaña Escuchar.<br>
     Necesita: Control activado, consola conectada y la banda tocando. Para EQ también necesita la pestaña Escuchar escuchando.</div></div>
 </section>
 <section id="panelBalance" hidden style="padding:12px">
@@ -312,6 +312,7 @@ if (window.NativeNet){
 <script src="escuchar.js"></script>
 <script src="medir.js"></script>
 <script src="balance.js"></script>
+<script src="clima.js"></script>
 <script src="piloto.js"></script>
 <script>
 (function(){ const f=window.__f26onTcp; let rx=0, nrx=0;
@@ -806,7 +807,7 @@ window.F26 = { canales: () => state.channels.map(c => ({ ...c, hz: eqHz, db: eqD
 function tab(n){ if (n !== 'c'){ $('sheet').hidden = true; abiertoCh = null; }
   [['c','tabConsola','panelConsola'],['e','tabEscuchar','panelEscuchar'],['f','tabFase','panelFase'],['b','tabBalance','panelBalance'],['p','tabPiloto','panelPiloto']].forEach(([k,t,p]) => { $(t).classList.toggle('on', n===k); $(p).hidden = n!==k; }); }
 $('tabConsola').onclick = () => tab('c'); $('tabEscuchar').onclick = () => tab('e'); $('tabFase').onclick = () => tab('f'); $('tabBalance').onclick = () => tab('b'); $('tabPiloto').onclick = () => tab('p');
-F26Escuchar.init(); F26Fase.init(); F26Balance.init(); F26Piloto.init();
+F26Escuchar.init(); F26Fase.init(); F26Balance.init(); F26Piloto.init(); F26Clima.init();
 
 // ---------- Resumen periódico en el diagnóstico ----------
 setInterval(() => {

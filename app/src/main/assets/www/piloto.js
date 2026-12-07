@@ -30,6 +30,7 @@
     for (const [k, v] of escrito) {
       const actual = C().leer(k); if (actual == null) continue;
       if (Math.abs(actual - v) > 0.004) {
+        if (k.startsWith('geq/')) { if (libre('geq')) bit('GEQ del Main: lo moviste tú — la compensación de aire se queda quieta 5 min', 'man'); bloqueo.set('geq', Date.now() + 300000); escrito.delete(k); continue; }
         const n = parseInt(k.split('/')[1].replace('ch', ''));
         if (!bloqueo.has(n) || bloqueo.get(n) < Date.now()) bit(`CH ${n}: lo moviste tú — no lo toco por 30 s`, 'man');
         bloqueo.set(n, Date.now() + 30000); escrito.delete(k);
@@ -40,15 +41,16 @@
   const frio = (n, t, ms) => { const k = n + ':' + t; if (enfriar.get(k) > Date.now()) return false; return ms ? (enfriar.set(k, Date.now() + ms), true) : true; };
 
   // Aplicar (o sugerir) un conjunto de cambios
-  function hacer(n, cambios, desc, por) {
+  function hacer(n, cambios, desc, por, alHacer) {
     if ($('piModo').value === 'sugerir') {
-      if (!pendientes.some(p => p.desc === desc)) { pendientes.unshift({ n, cambios, desc, por }); pendientes = pendientes.slice(0, 6); pintarSug(); }
+      if (!pendientes.some(p => p.desc === desc)) { pendientes.unshift({ n, cambios, desc, por, alHacer }); pendientes = pendientes.slice(0, 6); pintarSug(); }
       return false;
     }
     cambios.forEach(([k]) => { if (!orig.has(k)) orig.set(k, C().leer(k)); });
     if (!C().grupo(cambios, 'Piloto: ' + desc)) return false;
     cambios.forEach(([k, v]) => escrito.set(k, v));
     bit(`${desc} <span style="color:var(--dim)">— ${por}</span>`, 'auto');
+    if (alHacer) alHacer();
     return true;
   }
   function pintarSug() {
@@ -240,12 +242,38 @@
     }
     return false;
   }
+  // Clima: compensa en el GEQ del Main los agudos que se come el aire (cambia con temperatura, humedad y distancia)
+  let aireAplicado = {}; try { aireAplicado = JSON.parse(localStorage.getItem('f26_aireAplicado') || '{}'); } catch (e) {}
+  let aireUltimo = 0;
+  function reglaAire() {
+    if (!$('piAire') || !$('piAire').checked || !window.F26Clima || !libre('geq') || Date.now() - aireUltimo < 30000) return false;
+    const destino = C().geqDestinos ? C().geqDestinos().find(d => d.id === 'main') : null; if (!destino) return false;
+    aireUltimo = Date.now();
+    const quiero = F26Clima.compensacion(), bandas = new Set([...Object.keys(quiero), ...Object.keys(aireAplicado)]);
+    const cambios = [], nuevoAplicado = {}, txt = [];
+    for (const b of bandas) {
+      const q = quiero[b] || 0, ya = aireAplicado[b] || 0, dif = q - ya;
+      if (q) nuevoAplicado[b] = q;
+      if (Math.abs(dif) < 0.5) { if (ya) nuevoAplicado[b] = ya; continue; }
+      const nuevo = Math.max(-12, Math.min(12, C().geqLeer('main', +b) + dif));
+      destino.keys.forEach(k => cambios.push([`${k}/gain${b}`, nuevo / 24 + 0.5]));
+      const f = [20,25,31.5,40,50,63,80,100,125,160,200,250,315,400,500,630,800,1000,1250,1600,2000,2500,3150,4000,5000,6300,8000,10000,12500,16000,20000][b - 1];
+      txt.push(`${f >= 1000 ? f / 1000 + 'k' : f} ${dif > 0 ? '+' : ''}${dif}`);
+    }
+    if (!cambios.length) return false;
+    destino.keys.forEach(k => { if (!C().leer(`${k}/on`)) cambios.push([`${k}/on`, 1]); });
+    const e = F26Clima.estado();
+    return hacer(0, cambios, `GEQ Main (aire): ${txt.join(' · ')} dB`, `${e.t} °C, ${e.h} % humedad, público hasta ${e.d} m — compensa la mitad de los agudos que se pierden en el aire`,
+      () => { aireAplicado = nuevoAplicado; try { localStorage.setItem('f26_aireAplicado', JSON.stringify(aireAplicado)); } catch (x) {} });
+  }
+
   function tick() {
     razon = [];
     if (!on) return;
     if (!C() || !C().activo()) { $('piEstado').textContent = 'esperando Control'; $('piEstado').className = 'pill err'; $('piPensando').textContent = 'Activa "Control de la consola" arriba y conecta la consola.'; return; }
     const Cs = window.F26 ? F26.canales() : [];
     pintarExcl(Cs);
+    if (reglaAire()) ultimaAccion = Date.now();
     const sonando = Cs.filter(c => !c.mute && c.meter > -50 && permitido(c)).length;
     $('piEstado').textContent = $('piModo').value === 'auto' ? 'automático' : 'sugiriendo'; $('piEstado').className = 'pill ok';
     if (sonando < 2) { razon.push('sonando permitidos: ' + sonando); $('piPensando').textContent = 'Esperando a que toquen al menos 2 instrumentos (la pista sola no cuenta)…'; return; }
@@ -269,7 +297,7 @@
     if (!confirm(`¿Regresar ${cambios.length} parámetros a como estaban antes del piloto?`)) return;
     C().grupo(cambios, 'Piloto: volver al punto de partida');
     bit(`Volví al punto de partida (${cambios.length} parámetros)`, 'info');
-    orig.clear(); escrito.clear(); acumFader.clear(); acumEq.clear(); compHecho.clear(); usoBanda.clear(); histZona.clear(); dirBanda.clear();
+    orig.clear(); escrito.clear(); aireAplicado = {}; try { localStorage.removeItem('f26_aireAplicado'); } catch (x) {} acumFader.clear(); acumEq.clear(); compHecho.clear(); usoBanda.clear(); histZona.clear(); dirBanda.clear();
     on = false; $('piOn').checked = false; $('piEstado').textContent = 'apagado'; $('piEstado').className = 'pill'; $('piPensando').textContent = '';
     bit('Piloto apagado después de volver al punto de partida', 'info');
   }
@@ -290,7 +318,7 @@
     },
     aceptar(i) { const p = pendientes.splice(i, 1)[0]; pintarSug(); if (!p) return;
       p.cambios.forEach(([k]) => { if (!orig.has(k)) orig.set(k, C().leer(k)); });
-      if (C().grupo(p.cambios, 'Piloto: ' + p.desc)) { p.cambios.forEach(([k, v]) => escrito.set(k, v)); bit(`${p.desc} <span style="color:var(--dim)">— ${p.por} (confirmado)</span>`, 'auto'); } },
+      if (C().grupo(p.cambios, 'Piloto: ' + p.desc)) { p.cambios.forEach(([k, v]) => escrito.set(k, v)); if (p.alHacer) p.alHacer(); bit(`${p.desc} <span style="color:var(--dim)">— ${p.por} (confirmado)</span>`, 'auto'); } },
     descartar(i) { pendientes.splice(i, 1); pintarSug(); },
   };
 })();
