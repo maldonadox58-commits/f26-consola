@@ -11,12 +11,26 @@
   const compHecho = new Set();     // canales cuyo compresor ya ajustó (una sola vez)
   let excl = new Set(); try { excl = new Set(JSON.parse(localStorage.getItem('f26_piExcl') || '[]')); } catch (e) {}
   let exclIni = false;
-  const esPista = c => /m[uú]sic|pista|track/i.test(c.name);
+  const RE_PISTA = /m[uú]sic|pista|track|playback|usb|laptop|compu|\bpc\b/i;
+  const esPista = c => RE_PISTA.test(c.name);
   const permitido = c => !excl.has(c.n);   // manda la lista (la pista viene marcada por defecto)
+  // Qué instrumento cree el piloto que es, solo por el nombre del canal
+  function queEs(c) {
+    const n = c.name || '';
+    if (RE_PISTA.test(n)) return 'música';
+    if (/cant|voz|vox|lead|domingo/i.test(n)) return 'voz';
+    if (/coro/i.test(n)) return 'coro';
+    if (/baj|bass/i.test(n)) return 'bajo';
+    if (/trump|tromp|sax|trom?b[oó]|metal/i.test(n)) return 'metal';
+    if (/g[uü]ira|guiro|shaker|maraca/i.test(n)) return 'güira';
+    if (/conga|quinto|duo|tumba|bong|timbal|tambora|bombo|kick|tom|perc/i.test(n)) return 'percusión';
+    if (/piano|teclado|key/i.test(n)) return 'piano';
+    return 'no sé — solo nivel y EQ';
+  }
   function pintarExcl(Cs) {
     if (!Cs.length) return;
     if (!exclIni) { exclIni = true; if (!localStorage.getItem('f26_piExcl')) { Cs.forEach(c => { if (esPista(c) || (c.link && Cs.some(o => o.n !== c.n && o.link && Math.ceil(o.n / 2) === Math.ceil(c.n / 2) && esPista(o)))) excl.add(c.n); }); guardarExcl(); } }
-    const html = Cs.map(c => `<label><input type="checkbox" data-n="${c.n}" ${excl.has(c.n) ? 'checked' : ''}> ${c.n} ${c.name}</label>`).join('');
+    const html = Cs.map(c => `<label><input type="checkbox" data-n="${c.n}" ${excl.has(c.n) ? 'checked' : ''}> ${c.n} ${c.name} <span style="color:var(--dim);font-size:11px">(${queEs(c)})</span></label>`).join('');
     const el = $('piExcl'); if (el.dataset.h !== html) { el.innerHTML = html; el.dataset.h = html;
       el.querySelectorAll('input').forEach(i => i.onchange = () => { const n = +i.dataset.n; i.checked ? excl.add(n) : excl.delete(n); guardarExcl(); el.dataset.h = ''; }); }
   }
@@ -68,7 +82,8 @@
       const k = c.cmp; if (!k || k.modelo !== 'std' || k.thr == null || c.mute || !(c.meter > -45) || !libre(c.n) || !permitido(c)) continue;
       if (parejas(Cs).some(([x, y]) => (x.n === c.n || y.n === c.n) && (esPista(x) || esPista(y)))) continue;   // la pista ya viene mezclada y comprimida
       const pico = U().picoCanal(c); if (pico == null) continue;
-      const p = PRESET.find(([re]) => re.test(c.name)) || [null, 3, 3, 20, 150], rs = p[1], obj = p[2], atk = p[3], rel = p[4];
+      const p = PRESET.find(([re]) => re.test(c.name)); if (!p) continue;   // nombre que no conozco: no le toco la dinámica
+      const rs = p[1], obj = p[2], atk = p[3], rel = p[4];
       const tiemposBien = k.atk == null || (Math.abs(Math.log(U().compAtk.ms(k.atk) / atk)) < 0.4 && Math.abs(Math.log(U().compRel.ms(k.rel) / rel)) < 0.4);
       const thr = U().compThr(k.thr), r = U().compRat(k.ratio), gr = c.comp && pico > thr ? (pico - thr) * (1 - 1 / r) : 0;
       const bien = c.comp && Math.abs(r - rs) < 0.6 && gr >= obj - 2 && gr <= obj + 3 && tiemposBien;

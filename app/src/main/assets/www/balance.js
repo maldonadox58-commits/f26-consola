@@ -10,10 +10,10 @@
     { t: 'bajo', re: /baj|bass/i, ref: -4 },
     { t: 'guira', re: /g[uü]ir/i, ref: -8 },
     { t: 'perc', re: /conga|quint|tumb|duo|bong|timb|percu|tambora|bomb|kick/i, ref: -7 },
-    { t: 'pista', re: /m[uú]sic|pista|track/i, ref: -6 },
+    { t: 'pista', re: /m[uú]sic|pista|track|playback|usb|laptop|compu|\bpc\b/i, ref: -6 },
   ];
   const tipoDe = (c, todos) => {
-    if (c.link) { const par = todos.find(o => o.n !== c.n && o.link && Math.ceil(o.n / 2) === Math.ceil(c.n / 2)); if (par && /m[uú]sic|pista|track/i.test(par.name)) return TIPOS.find(x => x.t === 'pista'); }
+    if (c.link) { const par = todos.find(o => o.n !== c.n && o.link && Math.ceil(o.n / 2) === Math.ceil(c.n / 2)); if (par && /m[uú]sic|pista|track|playback|usb|laptop|compu|\bpc\b/i.test(par.name)) return TIPOS.find(x => x.t === 'pista'); }
     return TIPOS.find(x => x.re.test(c.name)) || { t: 'otro', ref: -6 };
   };
   const curve = x => 72.5204177782 + 2.473473992 * x + 0.026567557 * x * x + 0.0000880866 * x * x * x;
