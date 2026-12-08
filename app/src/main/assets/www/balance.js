@@ -90,6 +90,31 @@
   }
 
   const prom = {};   // n -> {e: energía promedio, act: segundos activos}
+  // Voz principal en cada momento: de los cantantes, el que más entra AHORA (con 1.5 s de confirmación).
+  // Los otros cantantes que suenan a la vez se tratan como coro; los que no cantan, no cuentan.
+  let lider = null, candidato = null, tCand = 0;
+  const esVoz = c => /cant|voz|vocal|domingo|lead/i.test(c.name) && !/coro|choir|bgv/i.test(c.name);
+  function elegirLider(C, dt) {
+    const vs = C.filter(c => esVoz(c) && !c.mute && prom[c.n] && prom[c.n].rap > -45).sort((a, b) => prom[b.n].rap - prom[a.n].rap);
+    const top = vs.length ? vs[0].n : null;
+    if (top === lider) { candidato = null; return; }
+    if (lider != null && prom[lider] && top != null && prom[top].rap - prom[lider].rap < 3 && prom[lider].rap > -45) return;   // casi iguales: no cambiar
+    if (candidato !== top) { candidato = top; tCand = 0; return; }
+    tCand += dt; if (tCand >= 1.5) { lider = top; candidato = null; }
+  }
+  // Tipo de cada canal en este momento (las voces cambian de papel)
+  function clasificar(C) {
+    const L = lider != null ? prom[lider] : null;
+    return C.map(c => {
+      let t = tipoDe(c, C), p = prom[c.n] || {}, db = p.db;
+      if (t.t === 'voz') {
+        if (c.n === lider) { if (p.eL) db = 10 * Math.log10(p.eL); }
+        else if (L && p.rap > L.rap - 12) { t = TIPOS.find(x => x.t === 'coro'); return isFinite(db) && p.act > 1.5 ? { c, t, p: { ...p, db }, vozComoCoro: true } : null; }   // canta a la vez: coro
+        else return null;                                                         // no está cantando: no cuenta
+      }
+      return { c, t, p: { ...p, db } };
+    }).filter(o => o && o.p.act > 1.5 && isFinite(o.p.db));
+  }
   let ultimo = performance.now();
 
   function tick() {
@@ -102,29 +127,33 @@
       const med = c.meterProc != null && c.meterProc > -90 ? c.meterProc : c.meter;   // después del procesamiento si la consola lo manda
       const fd = faderDb(c.volume);
       const activo = !c.mute && isFinite(fd) && med > -50;
-      if (activo) { const post = med + fd; p.e = p.e ? a * p.e + (1 - a) * Math.pow(10, post / 10) : Math.pow(10, post / 10); p.act = Math.min(p.act + dt, 600); }
+      const ar = Math.exp(-dt / 1.5);   // ventana corta: ¿quién está cantando ahora?
+      p.er = !c.mute && med > -90 ? (p.er ? ar * p.er + (1 - ar) * Math.pow(10, med / 10) : Math.pow(10, med / 10)) : (p.er || 0) * ar;
+      p.rap = p.er > 0 ? 10 * Math.log10(p.er) : -Infinity;
+      if (activo) { const post = med + fd; p.e = p.e ? a * p.e + (1 - a) * Math.pow(10, post / 10) : Math.pow(10, post / 10); p.act = Math.min(p.act + dt, 600);
+        if (lider === c.n) { p.eL = p.eL ? a * p.eL + (1 - a) * Math.pow(10, post / 10) : Math.pow(10, post / 10); p.tL = (p.tL || 0) + dt; } }
       else p.act = Math.max(0, p.act - dt * 0.2);
       p.db = p.e > 0 ? 10 * Math.log10(p.e) : -Infinity; p.fd = fd; p.med = med;
     }
-    calcular(C); if (!$('panelBalance').hidden) pintar(C);
+    elegirLider(C, dt); calcular(C); if (!$('panelBalance').hidden) pintar(C);
   }
 
   let ultimoBal = [];
   // Cálculo liviano del balance para que otras pestañas lo usen (Escuchar)
   function calcular(C) {
-    const lista = C.map(c => ({ c, t: tipoDe(c, C), p: prom[c.n] || {} })).filter(o => o.p.act > 1.5 && isFinite(o.p.db));
+    const lista = clasificar(C);
     if (!lista.length) { ultimoBal = []; return; }
-    const voces = lista.filter(o => o.t.t === 'voz').sort((a, b) => b.p.db - a.p.db);
+    const voces = lista.filter(o => o.t.t === 'voz');
     const SECC = { metal: -1, perc: -4, coro: -3 }, cuenta = {}; lista.forEach(o => cuenta[o.t.t] = (cuenta[o.t.t] || 0) + 1);
     const obj = o => SECC[o.t.t] != null ? SECC[o.t.t] - 10 * Math.log10(cuenta[o.t.t]) : o.t.ref;
     let refDb; if ($('baRef') && $('baRef').value === 'rosa') refDb = NIVEL_REF; else if (voces.length) refDb = voces[0].p.db; else { const ord = lista.map(o => o.p.db - obj(o)).sort((a, b) => a - b); refDb = ord[ord.length >> 1]; }
-    ultimoBal = lista.map(o => ({ n: o.c.n, name: o.c.name, tipo: o.t.t, dif: o.p.db - refDb - obj(o), fader: o.p.fd, esRef: voces.length && o.c.n === voces[0].c.n }));
+    ultimoBal = lista.map(o => ({ n: o.c.n, name: o.c.name, tipo: o.t.t, dif: o.p.db - refDb - obj(o), fader: o.p.fd, esRef: !($('baRef') && $('baRef').value === 'rosa') && voces.length && o.c.n === voces[0].c.n, quieto: !!o.vozComoCoro || (o.t.t === 'voz' && (o.p.tL || 0) < 5) }));
   }
 
   function pintar(C) {
     const conectado = C.length && C.some(c => c.meter > -90);
     $('baEstado').textContent = conectado ? 'midiendo' : 'sin medidores'; $('baEstado').className = 'pill ' + (conectado ? 'ok' : '');
-    const lista = C.map(c => ({ c, t: tipoDe(c, C), p: prom[c.n] || {} })).filter(o => o.p.act > 1.5 && isFinite(o.p.db));
+    const lista = clasificar(C);
     // referencia
     const sel = $('baRef');
     const opts = '<option value="auto">Referencia: voz principal (automático)</option><option value="rosa">Referencia: +4 dBu (ruido rosa, 1.23 V)</option>' + C.filter(c => !c.mute).map(c => `<option value="${c.n}">Referencia: CH ${c.n} ${c.name}</option>`).join('');
@@ -132,9 +161,9 @@
     let ref = null, refTxt = '';
     const modoRosa = sel.value === 'rosa';
     if (!modoRosa && sel.value !== 'auto') { ref = lista.find(o => String(o.c.n) === sel.value); if (ref) refTxt = `CH ${ref.c.n} ${ref.c.name}`; }
-    if (!ref && !modoRosa) { const voces = lista.filter(o => o.t.t === 'voz').sort((a, b) => b.p.db - a.p.db); if (voces.length) { ref = voces[0]; refTxt = `voz principal (CH ${ref.c.n} ${ref.c.name})`; } }
+    if (!ref && !modoRosa) { const voces = lista.filter(o => o.t.t === 'voz'); if (voces.length) { ref = voces[0]; refTxt = `voz principal ahora: CH ${ref.c.n} ${ref.c.name}`; } }
     let refDb, sinVoz = false;
-    if (modoRosa) { refDb = NIVEL_REF; refTxt = '+4 dBu (−14 dBFS, 1.23 V) — la voz principal va aquí'; }
+    if (modoRosa) { refDb = NIVEL_REF; const v = lista.find(o => o.t.t === 'voz'); refTxt = '+4 dBu (−14 dBFS, 1.23 V) — la voz principal va aquí' + (v ? ` · canta ahora: CH ${v.c.n} ${v.c.name}` : ''); }
     else if (ref) refDb = ref.p.db - (sel.value !== 'auto' ? 0 : ref.t.ref);
     else if (lista.length) { const ord = lista.map(o => o.p.db - o.t.ref).sort((a, b) => a - b); refDb = ord[ord.length >> 1]; sinVoz = true; refTxt = 'mediana de la banda (no hay voz sonando)'; }
     if (!lista.length) { $('baBarras').innerHTML = '<div class="hint">Sin instrumentos sonando todavía (o la consola no está enviando medidores).</div>'; $('baDiag').textContent = 'Esperando a que la banda toque…'; return; }
@@ -181,6 +210,7 @@
 
   window.F26Balance = {
     init() { setInterval(tick, 250); initCal(); },
+    lider: () => lider,
     estado() { return ultimoBal; },
     mover(n, d) { if (!window.F26Control || !F26Control.activo()) { alert('Activa "Control de la consola" arriba.'); return; } F26Control.fader(n, d); },
   };

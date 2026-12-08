@@ -216,7 +216,7 @@
 
   function reglaBalance(Cs) {
     if (!$('piFad').checked || !window.F26Balance) return false;
-    const bal = F26Balance.estado().filter(b => !b.esRef && b.tipo !== 'pista' && Math.abs(b.dif) > 3).sort((a, b) => Math.abs(b.dif) - Math.abs(a.dif));
+    const bal = F26Balance.estado().filter(b => !b.esRef && !b.quieto && b.tipo !== 'pista' && Math.abs(b.dif) > 3).sort((a, b) => Math.abs(b.dif) - Math.abs(a.dif));
     for (const b of bal) {
       const c = Cs.find(x => x.n === b.n); if (!c || c.mute || !libre(b.n) || !permitido(c) || !frio(b.n, 'fad')) continue;
       const acum = acumFader.get(b.n) || 0, paso = b.dif > 0 ? -3 : 3;   // pasos de 3 dB (el doble o la mitad de potencia)
