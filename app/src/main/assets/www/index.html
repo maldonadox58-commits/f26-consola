@@ -198,6 +198,7 @@
       <div style="margin:8px 0 0 26px;display:flex;flex-direction:column;gap:6px;font-size:13px">
         <label><input type="checkbox" id="piFad" checked> Balance de faders (pasos de 3 dB, máx. ±9 dB)</label>
         <label><input type="checkbox" id="piPan" checked> Paneos (abre metales, percusión y coros si están todos al centro; voz, bajo y bombo al centro)</label>
+        <label><input type="checkbox" id="piGate" checked> Gate / expander (umbral según el ruido que entra por el micrófono entre frases)</label>
         <label><input type="checkbox" id="piComp" checked> Compresores (umbral según el pico real)</label>
         <label><input type="checkbox" id="piEq" checked> EQ de canales (pasos de 1 dB: corta donde sobra, máx. −6 dB; quita cortes donde falta)</label>
       </div>
@@ -391,6 +392,7 @@ function readChannels(){
       thr: num(g(`${b}/comp/threshold`)), ratio: num(g(`${b}/comp/ratio`)), atk: num(g(`${b}/comp/attack`)), rel: num(g(`${b}/comp/release`)), gain: num(g(`${b}/comp/gain`)), peak: num(g(`${b}/comp/peak`)) };
     ch.lim = !!num(g(`${b}/limit/limiteron`));
     ch.gate = !!num(g(`${b}/gate/on`));
+    ch.gt = { thr: num(g(`${b}/gate/threshold`)), exp: !!num(g(`${b}/gate/expander`)), range: num(g(`${b}/gate/range`)), keyfilter: num(g(`${b}/gate/keyfilter`)) };
     ch.link = !!num(g(`${b}/link`));
     ch.pan = num(g(`${b}/pan`));
   }
@@ -667,7 +669,7 @@ function cortarEn(n, hz, db){ const c = state.channels[n-1]; const i = hz < 1000
   return F26Control.grupo(cambios, `CH ${n} ${c.name}: ${i===2?'L-Mid':'H-Mid'} ${fmtHz(hz)} ${sgn(actual+db)} dB`); }
 window.F26Control.cortarEn = cortarEn;
 window.F26Control.fader = (n, d) => ajFader(n, d);
-window.F26Util = { compAtk, compRel, faderToDb, curve, compThr: v => compThr(v), compRat: v => compRat(v), compGain: v => compGain(v), inv2, eqHz, eqDb, picoCanal: c => picoCanal(c), fmtHz };
+window.F26Util = { gateThr: v => -84 * (1 - v), gateInv: db => Math.max(0, Math.min(1, 1 + db / 84)), compAtk, compRel, faderToDb, curve, compThr: v => compThr(v), compRat: v => compRat(v), compGain: v => compGain(v), inv2, eqHz, eqDb, picoCanal: c => picoCanal(c), fmtHz };
 
 // ---------- GEQ (31 bandas, ±12 dB) · Main = GEQ 7+8 · mezclas 1–6 = GEQ 1–6 ----------
 const geqDb = v => (v - 0.5) * 24, geqInv = db => Math.max(0, Math.min(1, db / 24 + 0.5));

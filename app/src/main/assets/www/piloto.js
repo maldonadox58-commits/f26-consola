@@ -170,6 +170,35 @@
     return false;
   }
 
+  // Gate / expander: mide el ruido de fondo (lo que entra entre frases) y el nivel cuando toca, y pone el umbral en medio
+  const GFAM = [[/conga|quinto|duo|tumba|bong|timbal|tambora|bombo|kick|tom/i, 'gate', 8], [/trump|tromp|sax|trom?b[oó]|metal/i, 'expander', 6], [/cant|coro|voz|vox|domingo|lead/i, 'expander', 6]];
+  const histNivel = new Map();
+  function reglaGate(Cs) {
+    if (!$('piGate') || !$('piGate').checked) return false;
+    for (const c of Cs) {
+      const fam = GFAM.find(([re]) => re.test(c.name)); if (!fam || !c.gt || c.gt.thr == null || c.mute || !permitido(c) || !libre(c.n)) continue;
+      if (parejas(Cs).some(([x, y]) => (x.n === c.n || y.n === c.n) && (esPista(x) || esPista(y)))) continue;
+      const h = (histNivel.get(c.n) || []).slice().sort((a, b) => a - b); if (h.length < 20) continue;
+      const fondo = h[Math.floor(h.length * 0.1)], toca = h[Math.floor(h.length * 0.95)], hueco = toca - fondo;
+      if (toca < -50 || !frio(c.n, 'gate')) continue;
+      const b = `line/ch${c.n}/gate`, thrAct = U().gateThr(c.gt.thr);
+      if (hueco < 12) {
+        if (!c.gate) continue;
+        frio(c.n, 'gate', 60000);
+        return hacer(c.n, [[`${b}/on`, 0]], `CH ${c.n} ${c.name}: gate APAGADO`, `entre frases entra casi lo mismo que cuando toca (${hueco.toFixed(0)} dB de diferencia): la puerta cortaría notas`);
+      }
+      const quiero = Math.max(-80, Math.min(toca - 10, fondo + fam[2]));
+      if (c.gate && Math.abs(thrAct - quiero) < 4 && c.gt.exp === (fam[1] === 'expander')) continue;
+      frio(c.n, 'gate', 60000);
+      const cambios = [[`${b}/threshold`, U().gateInv(quiero)], [`${b}/expander`, fam[1] === 'expander' ? 1 : 0]];
+      if (fam[1] === 'gate' && (c.gt.range == null || c.gt.range < 0.2)) cambios.push([`${b}/range`, 30 / 84]);   // cierra unos −30 dB, no a silencio total
+      if (!c.gate) cambios.push([`${b}/on`, 1]);
+      return hacer(c.n, cambios, `CH ${c.n} ${c.name}: ${fam[1]} ${c.gate ? '' : 'ENCENDIDO · '}umbral ${quiero.toFixed(0)} dB`,
+        `ruido de fondo ${fondo.toFixed(0)} dB, tocando ${toca.toFixed(0)} dB: el umbral queda ${fam[2]} dB arriba del fondo para quitar el sangrado de los otros instrumentos`);
+    }
+    return false;
+  }
+
   function reglaBalance(Cs) {
     if (!$('piFad').checked || !window.F26Balance) return false;
     const bal = F26Balance.estado().filter(b => !b.esRef && b.tipo !== 'pista' && Math.abs(b.dif) > 3).sort((a, b) => Math.abs(b.dif) - Math.abs(a.dif));
@@ -273,6 +302,7 @@
     if (!C() || !C().activo()) { $('piEstado').textContent = 'esperando Control'; $('piEstado').className = 'pill err'; $('piPensando').textContent = 'Activa "Control de la consola" arriba y conecta la consola.'; return; }
     const Cs = window.F26 ? F26.canales() : [];
     pintarExcl(Cs);
+    for (const c of Cs) { if (c.mute || c.meter == null) continue; const h = histNivel.get(c.n) || []; h.push(c.meter); if (h.length > 40) h.shift(); histNivel.set(c.n, h); }
     if (reglaAire()) ultimaAccion = Date.now();
     const sonando = Cs.filter(c => !c.mute && c.meter > -50 && permitido(c)).length;
     $('piEstado').textContent = $('piModo').value === 'auto' ? 'automático' : 'sugiriendo'; $('piEstado').className = 'pill ok';
@@ -282,7 +312,7 @@
     if (window.F26Escuchar && F26Escuchar.objetivo && F26Escuchar.objetivo() === 'vivo' && F26Escuchar.esRuidoRosa && F26Escuchar.esRuidoRosa()) {
       F26Escuchar.ponerObjetivo('rosa'); bit('Detecté ruido rosa: ahora comparo contra plano', 'info'); histZona.clear();
     }
-    const hizo = reglaGanancia(Cs) || reglaCompresor(Cs) || reglaPareja(Cs) || reglaPan(Cs) || reglaHpf(Cs) || reglaBalance(Cs) || reglaEq(Cs);
+    const hizo = reglaGanancia(Cs) || reglaCompresor(Cs) || reglaGate(Cs) || reglaPareja(Cs) || reglaPan(Cs) || reglaHpf(Cs) || reglaBalance(Cs) || reglaEq(Cs);
     if (hizo) ultimaAccion = Date.now();
     else if (Date.now() - ultimaAccion > 30000 && Date.now() - ultimoInforme > 30000) {
       ultimoInforme = Date.now(); bit('Revisé y no hay nada que corregir: ' + razon.join(' · '), 'info');
