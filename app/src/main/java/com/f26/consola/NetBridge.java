@@ -4,6 +4,10 @@ import android.app.Activity;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Intent;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
@@ -18,6 +22,9 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.ByteArrayOutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
@@ -272,5 +279,53 @@ public class NetBridge {
     private static void closeQuiet(Socket s) {
         if (s == null) return;
         try { s.close(); } catch (Exception ignored) { }
+    }
+
+    // ---------- HTTP por datos móviles (el router de la consola no tiene internet) ----------
+    private final ExecutorService http = Executors.newCachedThreadPool();
+
+    private String leerUrl(Network red, String url) throws Exception {
+        URL u = new URL(url);
+        HttpURLConnection c = (HttpURLConnection) (red != null ? red.openConnection(u) : u.openConnection());
+        c.setConnectTimeout(10000); c.setReadTimeout(15000);
+        try (InputStream in = c.getInputStream()) {
+            ByteArrayOutputStream bo = new ByteArrayOutputStream(); byte[] b = new byte[8192]; int n;
+            while ((n = in.read(b)) > 0) bo.write(b, 0, n);
+            return bo.toString("UTF-8");
+        } finally { c.disconnect(); }
+    }
+
+    private Network redCelular(long esperaMs) {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) act.getSystemService(Activity.CONNECTIVITY_SERVICE);
+            for (Network n : cm.getAllNetworks()) {
+                NetworkCapabilities nc = cm.getNetworkCapabilities(n);
+                if (nc != null && nc.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) && nc.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) return n;
+            }
+            final Network[] r = new Network[1]; final Object lock = new Object();
+            ConnectivityManager.NetworkCallback cb = new ConnectivityManager.NetworkCallback() {
+                @Override public void onAvailable(Network n) { synchronized (lock) { r[0] = n; lock.notifyAll(); } }
+            };
+            cm.requestNetwork(new NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR)
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(), cb);
+            synchronized (lock) { if (r[0] == null) lock.wait(esperaMs); }
+            if (r[0] == null) { try { cm.unregisterNetworkCallback(cb); } catch (Exception e) {} }
+            return r[0];   // se deja registrado mientras se usa; Android lo suelta solo
+        } catch (Exception e) { return null; }
+    }
+
+    /** Pide una URL: primero por datos móviles (aunque el Wi-Fi esté en el router sin internet), si no, por la red normal. */
+    @JavascriptInterface
+    public void httpGet(final int id, final String url) {
+        http.execute(() -> {
+            String err = "";
+            Network cel = redCelular(6000);
+            if (cel != null) {
+                try { String b = leerUrl(cel, url); js("window.__f26onHttp&&__f26onHttp(" + id + ",true," + q(b) + "," + q("datos móviles") + ")"); return; }
+                catch (Exception e) { err = "datos: " + e.getMessage(); }
+            }
+            try { String b = leerUrl(null, url); js("window.__f26onHttp&&__f26onHttp(" + id + ",true," + q(b) + "," + q("wifi") + ")"); }
+            catch (Exception e) { js("window.__f26onHttp&&__f26onHttp(" + id + ",false," + q(err + " · wifi: " + e.getMessage()) + ",'')"); }
+        });
     }
 }

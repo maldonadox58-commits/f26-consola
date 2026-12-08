@@ -55,34 +55,57 @@
     return a;
   }
 
+  // Pedir una URL: en el teléfono va por datos móviles aunque el Wi-Fi sea el router sin internet
+  let httpId = 0; const httpEspera = new Map();
+  window.__f26onHttp = (id, ok, body, via) => { const p = httpEspera.get(id); if (!p) return; httpEspera.delete(id); ok ? p.res({ body, via }) : p.rej(new Error(body)); };
+  function httpGet(url) {
+    if (window.NativeNet && NativeNet.httpGet) return new Promise((res, rej) => { const id = ++httpId; httpEspera.set(id, { res, rej });
+      setTimeout(() => { if (httpEspera.has(id)) { httpEspera.delete(id); rej(new Error('sin respuesta')); } }, 30000); NativeNet.httpGet(id, url); });
+    return fetch(url).then(r => r.text()).then(body => ({ body, via: 'red' }));
+  }
+  const getJson = async url => { const r = await httpGet(url); return { j: JSON.parse(r.body), via: r.via }; };
+
+  // Pronóstico por hora guardado: sirve en la calle sin internet
+  function usarPronostico() {
+    const p = st.pron; if (!p || !p.t) return false;
+    const i = Math.floor((Date.now() / 1000 - p.t0) / 3600);
+    if (i < 0 || i >= p.t.length) return false;
+    st.t = Math.round(p.t[i] * 10) / 10; st.h = Math.round(p.h[i]);
+    if (st.lugar !== 'interior') st.lugar = p.dia[i] ? 'dia' : 'noche';
+    st.fuente = 'pronostico'; st.leido = Date.now(); guardar(); pintar(); return true;
+  }
+
   // Leer el clima actual (Open-Meteo, sin clave) por ciudad
   async function leerClima(silencio) {
     try {
       if (st.ciudad && (st.lat == null || st._ciudadGeo !== st.ciudad)) {
-        const r = await fetch('https://geocoding-api.open-meteo.com/v1/search?count=1&language=es&name=' + encodeURIComponent(st.ciudad));
-        const j = await r.json(); const x = j.results && j.results[0];
+        const { j } = await getJson('https://geocoding-api.open-meteo.com/v1/search?count=1&language=es&name=' + encodeURIComponent(st.ciudad));
+        const x = j.results && j.results[0];
         if (!x) throw new Error('No encontré «' + st.ciudad + '»');
         st.lat = x.latitude; st.lon = x.longitude; st._ciudadGeo = st.ciudad; st.ciudadLarga = [x.name, x.admin1, x.country].filter(Boolean).join(', ');
       }
       if (st.lat == null) throw new Error('Escribe la ciudad');
-      const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${st.lat}&longitude=${st.lon}&current=temperature_2m,relative_humidity_2m,is_day`);
-      const j = await r.json(); const cu = j.current;
+      const { j, via } = await getJson(`https://api.open-meteo.com/v1/forecast?latitude=${st.lat}&longitude=${st.lon}&current=temperature_2m,relative_humidity_2m,is_day&hourly=temperature_2m,relative_humidity_2m,is_day&forecast_days=3&timeformat=unixtime`);
+      const cu = j.current; st.via = via;
+      if (j.hourly && j.hourly.time) st.pron = { t0: j.hourly.time[0], t: j.hourly.temperature_2m, h: j.hourly.relative_humidity_2m, dia: j.hourly.is_day, bajado: Date.now() };
       st.t = Math.round(cu.temperature_2m * 10) / 10; st.h = Math.round(cu.relative_humidity_2m);
       if (st.lugar !== 'interior') st.lugar = cu.is_day ? 'dia' : 'noche';
       st.leido = Date.now(); st.fuente = 'internet'; guardar(); pintar();
       return true;
     } catch (e) {
-      if (!silencio) alert('No pude leer el clima: ' + e.message + '. Escríbelo a mano.');
+      if (usarPronostico()) { if (!silencio) alert('Sin internet: uso el pronóstico por hora que bajé antes.'); return true; }
+      if (!silencio) alert('No pude leer el clima (' + e.message + '). Escríbelo a mano, o tócame "Leer clima" en casa antes de salir: guardo el pronóstico de 3 días.');
       return false;
     }
   }
 
+  const hora12 = ms => new Date(ms).toLocaleTimeString('es-DO', { hour: 'numeric', minute: '2-digit', hour12: true });
   function pintar() {
     if (!$('clT')) return;
     $('clT').value = st.t; $('clH').value = st.h; $('clD').value = st.d; $('clLugar').value = st.lugar; $('clCiudad').value = st.ciudad; $('clAuto').checked = st.auto;
     const comp = compensacion();
     const bandas = Object.entries(comp).map(([b, db]) => `${ISO[b - 1] >= 1000 ? ISO[b - 1] / 1000 + 'k' : ISO[b - 1]} +${db}`).join(' · ') || 'ninguna (distancia corta o aire húmedo)';
-    $('clInfo').innerHTML = `<div class="hint" style="margin:6px 0">${st.fuente === 'internet' && st.leido ? 'Leído de internet ' + new Date(st.leido).toLocaleTimeString('es-DO', { hour: 'numeric', minute: '2-digit', hour12: true }) + (st.ciudadLarga ? ' · ' + st.ciudadLarga : '') : 'Escrito a mano'}</div>`
+    $('clInfo').innerHTML = `<div class="hint" style="margin:6px 0">${st.fuente === 'internet' && st.leido ? 'Leído de internet' + (st.via === 'datos móviles' ? ' por datos móviles' : '') + ' ' + hora12(st.leido) + (st.ciudadLarga ? ' · ' + st.ciudadLarga : '') : st.fuente === 'pronostico' ? 'Sin internet: pronóstico de esta hora (bajado ' + new Date(st.pron.bajado).toLocaleDateString('es-DO', { weekday: 'short', day: 'numeric' }) + ' ' + hora12(st.pron.bajado) + ')' : 'Escrito a mano'}${st.pron && st.pron.t ? ' · pronóstico guardado hasta ' + new Date((st.pron.t0 + st.pron.t.length * 3600) * 1000).toLocaleDateString('es-DO', { weekday: 'short', day: 'numeric' }) : ''}</div>`
       + `<div style="font-size:13px"><b>Compensación de aire en el Main:</b> ${bandas}</div>`
       + `<ul style="margin:6px 0 0 18px;padding:0;font-size:13px;line-height:1.45">${avisos().map(x => `<li>${x}</li>`).join('')}</ul>`;
     if (window.F26Fase && F26Fase.refrescar) F26Fase.refrescar();
@@ -102,7 +125,7 @@
         <input id="clCiudad" placeholder="Ciudad (ej. Santo Domingo)" style="flex:1;min-width:140px">
         <button id="clLeer" class="sec">Leer clima</button>
       </div>
-      <label style="display:block;margin-top:6px;font-size:13px"><input type="checkbox" id="clAuto"> Actualizar el clima solo cada 15 min (necesita internet)</label>
+      <label style="display:block;margin-top:6px;font-size:13px"><input type="checkbox" id="clAuto"> Actualizar el clima solo cada 15 min (por datos móviles; sin señal usa el pronóstico guardado)</label>
       <label style="display:block;margin-top:4px;font-size:13px"><input type="checkbox" id="piAire" checked> El piloto compensa el aire en el GEQ del Main (solo agudos, máx. +4 dB)</label>
       <div id="clInfo"></div>`;
     const panel = $('panelPiloto'); panel.insertBefore(card, panel.children[1] || null);
