@@ -328,4 +328,41 @@ public class NetBridge {
             catch (Exception e) { js("window.__f26onHttp&&__f26onHttp(" + id + ",false," + q(err + " · wifi: " + e.getMessage()) + ",'')"); }
         });
     }
+
+    // ---------- Buscar la consola probando el puerto 53000 en toda la red del Wi-Fi ----------
+    @JavascriptInterface
+    public String localIp() {
+        try {
+            for (java.net.NetworkInterface ni : java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces())) {
+                if (!ni.isUp() || ni.isLoopback()) continue;
+                String n = ni.getName();
+                if (!n.startsWith("wlan") && !n.startsWith("eth") && !n.startsWith("ap")) continue;
+                for (InetAddress a : java.util.Collections.list(ni.getInetAddresses()))
+                    if (a instanceof java.net.Inet4Address) return a.getHostAddress();
+            }
+        } catch (Exception e) {}
+        return "";
+    }
+
+    @JavascriptInterface
+    public void scan(final int id, final int port) {
+        new Thread(() -> {
+            String ip = localIp();
+            if (ip.isEmpty()) { js("window.__f26onScan&&__f26onScan(" + id + ",'[]')"); return; }
+            final String base = ip.substring(0, ip.lastIndexOf('.') + 1);
+            final java.util.List<String> hallados = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+            ExecutorService pool = Executors.newFixedThreadPool(48);
+            for (int h = 1; h < 255; h++) {
+                final String host = base + h;
+                if (host.equals(ip)) continue;
+                pool.execute(() -> {
+                    try (Socket so = new Socket()) { so.connect(new InetSocketAddress(host, port), 700); hallados.add(host); } catch (Exception e) {}
+                });
+            }
+            pool.shutdown();
+            try { pool.awaitTermination(15, java.util.concurrent.TimeUnit.SECONDS); } catch (Exception e) {}
+            org.json.JSONArray arr = new org.json.JSONArray(); for (String x : hallados) arr.put(x);
+            js("window.__f26onScan&&__f26onScan(" + id + "," + q(arr.toString()) + ")");
+        }).start();
+    }
 }

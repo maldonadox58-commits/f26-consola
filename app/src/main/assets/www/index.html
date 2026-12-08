@@ -412,8 +412,21 @@ async function conectar(){
   if (dev){
     if (ip && ip !== dev.ip) dlog(`la consola ahora está en ${dev.ip} (antes ${ip})`);
     ip = dev.ip; state.consola = { name: dev.name || 'StudioLive', ip, serial: dev.serial }; $('ip').value = ip;
-  } else if (!ip){ setStatus('no encontré la consola: escribe su IP'); $('btnCon').textContent='Conectar'; return; }
-  else state.consola = { name:'StudioLive', ip };
+  } else {
+    // Sin respuesta al anuncio: barrer la red del Wi-Fi buscando el puerto 53000
+    let hall = [];
+    if (window.NativeNet && NativeNet.scan){
+      setStatus('barriendo la red ' + (NativeNet.localIp ? NativeNet.localIp().replace(/\.\d+$/, '.x') : '') + '…');
+      hall = await new Promise(res => { window.__f26onScan = (id, j) => { try { res(JSON.parse(j)); } catch(e){ res([]); } }; NativeNet.scan(1, 53000); setTimeout(() => res([]), 20000); });
+      dlog('barrido de red: ' + (hall.join(', ') || 'nada en el puerto 53000'));
+    }
+    if (hall.length){
+      const nuevo = hall.includes(ip) ? ip : hall[0];
+      if (ip && ip !== nuevo) dlog(`la consola ahora está en ${nuevo} (antes ${ip})`);
+      ip = nuevo; $('ip').value = ip; state.consola = { name:'StudioLive', ip };
+    } else if (!ip){ setStatus('no encontré la consola: escribe su IP'); $('btnCon').textContent='Conectar'; return; }
+    else state.consola = { name:'StudioLive', ip };
+  }
   try { localStorage.setItem('f26c_ip', ip); } catch(e){}
   setStatus(`conectando a ${ip}…`);
   if (ip.startsWith('169.254.')) setTimeout(()=>{ if (!/^conectado/.test(state.status)) setStatus('la consola tiene IP 169.254: ponle IP fija (ver ayuda)'); toast('La consola tiene una IP automática 169.254 y Android no llega a ella. En UC Surface › Red › Asignada ponle una IP fija del rango de tu Wi-Fi (ej. 192.168.1.200).'); }, 6000);
