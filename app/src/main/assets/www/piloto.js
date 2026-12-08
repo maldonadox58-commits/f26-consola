@@ -343,17 +343,17 @@
     for (const c of Cs) {
       if (c.mute || !permitido(c) || esPista(c) || c.gain == null) continue;
       const pico = U().picoCanal(c); if (pico == null || pico < -60) continue;
-      const g = c.gain * 60, dif = Math.max(-12, Math.min(12, -12 - pico)), ng = Math.max(0, Math.min(60, Math.round((g + dif) * 2) / 2)), real = ng - g;
+      const g = c.gain * 60, dif = Math.max(-12, Math.min(12, -10 - pico)), ng = Math.max(0, Math.min(60, Math.round((g + dif) * 2) / 2)), real = ng - g;
       if (Math.abs(real) < 3) continue;
       const fd = U().faderToDb(c.volume), nf = Math.max(-84, Math.min(10, (isFinite(fd) ? fd : -84) - real));
       plan.push({ c, g, ng, fd, nf, pico, cambios: [[`line/ch${c.n}/preampgain`, ng / 60], [`line/ch${c.n}/volume`, U().curve(nf) / 100]] });
     }
-    if (!plan.length) { alert('No hay nada que ajustar: o las ganancias ya están bien (pico cerca de −12 dB), o no está sonando nadie. Toca cada instrumento fuerte unos 10 s y vuelve a intentar.'); return; }
+    if (!plan.length) { alert('No hay nada que ajustar: o las ganancias ya están bien (pico cerca de −10 dBFS), o no está sonando nadie. Toca cada instrumento fuerte unos 10 s y vuelve a intentar.'); return; }
     const txt = plan.map(p => `CH ${p.c.n} ${p.c.name}: pico ${p.pico.toFixed(0)} dB → ganancia ${p.g.toFixed(1)} → ${p.ng.toFixed(1)} dB, fader ${isFinite(p.fd) ? p.fd.toFixed(1) : '-∞'} → ${p.nf.toFixed(1)} dB`).join('\n');
     if (!confirm('Ajustar ganancias (cambia los monitores):\n\n' + txt)) return;
     for (const p of plan) {
       p.cambios.forEach(([k]) => { if (!orig.has(k)) orig.set(k, C().leer(k)); });
-      if (C().grupo(p.cambios, `Ganancia CH ${p.c.n}`)) { p.cambios.forEach(([k, v]) => escrito.set(k, v)); bit(`CH ${p.c.n} ${p.c.name}: ganancia ${p.g.toFixed(1)} → ${p.ng.toFixed(1)} dB, fader ${p.nf.toFixed(1)} dB <span style="color:var(--dim)">— pico de entrada a −12 dB, sala igual</span>`, 'auto'); }
+      if (C().grupo(p.cambios, `Ganancia CH ${p.c.n}`)) { p.cambios.forEach(([k, v]) => escrito.set(k, v)); bit(`CH ${p.c.n} ${p.c.name}: ganancia ${p.g.toFixed(1)} → ${p.ng.toFixed(1)} dB, fader ${p.nf.toFixed(1)} dB <span style="color:var(--dim)">— pico a −10 dBFS (+8 dBu), nivel de trabajo +4 dBu, sala igual</span>`, 'auto'); }
     }
   }
 
