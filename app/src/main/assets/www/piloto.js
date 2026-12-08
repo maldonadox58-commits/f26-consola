@@ -146,7 +146,7 @@
   // Entrada saturando: bajar ganancia 3 dB y subir el fader 3 dB (la mezcla queda igual, sin distorsión)
   const sat = new Map();
   function reglaGanancia(Cs) {
-    if (!$('piFad').checked) return false;
+    if (!$('piGanAuto') || !$('piGanAuto').checked) return false;
     for (const c of Cs) {
       const h = (sat.get(c.n) || []).concat(c.meter > -6 ? 1 : 0).slice(-3); sat.set(c.n, h);
       if (h.length < 3 || h.some(x => !x) || c.mute || !permitido(c) || !libre(c.n) || c.gain == null || !frio(c.n, 'gan', 10000)) continue;
