@@ -19,6 +19,76 @@
   const curve = x => 72.5204177782 + 2.473473992 * x + 0.026567557 * x * x + 0.0000880866 * x * x * x;
   function faderDb(v) { if (!(v > 0)) return -Infinity; if (v >= 100) return 10; let lo = -84, hi = 10; for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; curve(m) < v ? lo = m : hi = m; } return (lo + hi) / 2; }
 
+  // ---------- Referencia +4 dBu: ruido rosa generado por el teléfono ----------
+  // En la 16R 0 dBFS = +18 dBu → +4 dBu = −14 dBFS = 1.228 V
+  const NIVEL_REF = -14, dbuAv = dbu => 0.7746 * Math.pow(10, dbu / 20);
+  let ac = null, fuente = null, ganNodo = null;
+  function rosaBuffer(ctx) {
+    const sr = ctx.sampleRate, n = sr * 8, buf = ctx.createBuffer(2, n, sr);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = buf.getChannelData(ch); let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0, e = 0;
+      for (let i = 0; i < n; i++) {   // filtro de Paul Kellet (−3 dB/octava)
+        const w = Math.random() * 2 - 1;
+        b0 = 0.99886 * b0 + w * 0.0555179; b1 = 0.99332 * b1 + w * 0.0750759; b2 = 0.96900 * b2 + w * 0.1538520;
+        b3 = 0.86650 * b3 + w * 0.3104856; b4 = 0.55000 * b4 + w * 0.5329522; b5 = -0.7616 * b5 - w * 0.0168980;
+        d[i] = b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362; b6 = w * 0.115926; e += d[i] * d[i];
+      }
+      const rms = Math.sqrt(e / n), k = 1 / rms;   // RMS = 0 dBFS antes de la ganancia
+      for (let i = 0; i < n; i++) d[i] *= k;
+    }
+    return buf;
+  }
+  function rosaNivel() { const db = parseFloat($('brNivel').value); $('brNivelTxt').textContent = db + ' dBFS RMS'; if (ganNodo) ganNodo.gain.value = Math.pow(10, db / 20); }
+  function rosaOnOff() {
+    if (fuente) { try { fuente.stop(); } catch (e) {} fuente = null; $('brPlay').textContent = '▶ Generar ruido rosa'; return; }
+    ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+    if (ac.state === 'suspended') ac.resume();
+    fuente = ac.createBufferSource(); fuente.buffer = rosaBuffer(ac); fuente.loop = true;
+    ganNodo = ac.createGain(); rosaNivel(); fuente.connect(ganNodo); ganNodo.connect(ac.destination); fuente.start();
+    $('brPlay').textContent = '■ Parar ruido rosa';
+  }
+  const lectura = {};   // n -> energía promedio (≈3 s)
+  function medirCal(C) {
+    const n = +$('brCh').value; if (!n) return;
+    const c = C.find(x => x.n === n); if (!c) return;
+    const p = lectura[n] || (lectura[n] = { e: 0 });
+    if (c.meter > -90) p.e = p.e ? 0.92 * p.e + 0.08 * Math.pow(10, c.meter / 10) : Math.pow(10, c.meter / 10);
+    const dbfs = p.e ? 10 * Math.log10(p.e) : -Infinity;
+    if (!isFinite(dbfs) || dbfs < -80) { $('brLee').innerHTML = `<span class="hint">CH ${n} sin señal. Conecta la salida del teléfono a ese canal y toca Generar.</span>`; $('brAj').hidden = true; return; }
+    const dbu = dbfs + 18, dif = NIVEL_REF - dbfs, ok = Math.abs(dif) <= 1;
+    $('brLee').innerHTML = `<div style="font-size:20px;font-weight:700;color:${ok ? 'var(--ok)' : 'var(--warn,#f5a623)'}">${dbu >= 0 ? '+' : ''}${dbu.toFixed(1)} dBu · ${dbuAv(dbu).toFixed(2)} V</div>`
+      + `<div class="hint" style="margin:2px 0 0">${dbfs.toFixed(1)} dBFS en el medidor de CH ${n}. Objetivo: +4 dBu = −14 dBFS = 1.23 V. ${ok ? '✅ Calibrado.' : `${dif > 0 ? 'Sube' : 'Baja'} la ganancia de CH ${n} ${Math.abs(dif).toFixed(1)} dB.`}</div>`;
+    const ctl = window.F26Control && F26Control.activo();
+    $('brAj').hidden = ok || !ctl; $('brAj').dataset.dif = dif.toFixed(1); $('brAj').dataset.n = n;
+    $('brAj').textContent = `${dif > 0 ? 'Subir' : 'Bajar'} ganancia de CH ${n} ${Math.abs(dif).toFixed(1)} dB`;
+  }
+  function ajustarCal() {
+    const n = +$('brAj').dataset.n, dif = parseFloat($('brAj').dataset.dif);
+    const c = (F26.canales() || []).find(x => x.n === n); if (!c || c.gain == null) return;
+    const g = c.gain * 60, ng = Math.max(0, Math.min(60, g + Math.max(-12, Math.min(12, dif))));
+    if (!confirm(`CH ${n} ${c.name}: ganancia ${g.toFixed(1)} → ${ng.toFixed(1)} dB para que el ruido rosa marque +4 dBu.`)) return;
+    F26Control.grupo([[`line/ch${n}/preampgain`, ng / 60]], `Calibración +4 dBu CH ${n}`);
+    if (lectura[n]) lectura[n].e = 0;
+  }
+  function initCal() {
+    const card = document.createElement('div'); card.className = 'card';
+    card.innerHTML = `<b>Referencia +4 dBu (ruido rosa)</b>
+      <div class="hint" style="margin-top:4px">El teléfono genera ruido rosa. Conecta su salida por cable a un canal de la consola y ajusta hasta que marque <b>+4 dBu = 1.23 V</b> (−14 dBFS; en la 16R 0 dBFS = +18 dBu). Después elige arriba «Referencia: +4 dBu» y todo se balancea contra ese nivel: la voz principal va en +4 dBu y cada instrumento a su distancia de la voz.</div>
+      <div class="row" style="margin-top:8px;gap:6px;flex-wrap:wrap"><button id="brPlay">▶ Generar ruido rosa</button>
+        <label style="font-size:12px;flex:1;min-width:150px">Nivel del teléfono <span id="brNivelTxt"></span><input id="brNivel" type="range" min="-30" max="-6" step="1" value="-14" style="width:100%"></label></div>
+      <div class="row" style="margin-top:6px"><span class="hint" style="margin:0">Entra por:</span><select id="brCh"><option value="0">— elige el canal —</option></select></div>
+      <div id="brLee" style="margin-top:8px"></div>
+      <div class="row" style="margin-top:6px"><button id="brAj" class="sec" hidden></button></div>`;
+    const panel = $('panelBalance'); panel.insertBefore(card, panel.children[1] || null);
+    $('brPlay').onclick = rosaOnOff; $('brNivel').oninput = rosaNivel; $('brAj').onclick = ajustarCal; rosaNivel();
+    setInterval(() => {
+      const C = window.F26 && F26.canales ? F26.canales() : []; const sel = $('brCh');
+      const o = '<option value="0">— elige el canal —</option>' + C.map(c => `<option value="${c.n}">CH ${c.n} ${c.name}</option>`).join('');
+      if (sel.dataset.o !== o) { const v = sel.value; sel.innerHTML = o; sel.dataset.o = o; sel.value = v; }
+      if (!$('panelBalance').hidden) medirCal(C);
+    }, 250);
+  }
+
   const prom = {};   // n -> {e: energía promedio, act: segundos activos}
   let ultimo = performance.now();
 
@@ -47,7 +117,7 @@
     const voces = lista.filter(o => o.t.t === 'voz').sort((a, b) => b.p.db - a.p.db);
     const SECC = { metal: -1, perc: -4, coro: -3 }, cuenta = {}; lista.forEach(o => cuenta[o.t.t] = (cuenta[o.t.t] || 0) + 1);
     const obj = o => SECC[o.t.t] != null ? SECC[o.t.t] - 10 * Math.log10(cuenta[o.t.t]) : o.t.ref;
-    let refDb; if (voces.length) refDb = voces[0].p.db; else { const ord = lista.map(o => o.p.db - obj(o)).sort((a, b) => a - b); refDb = ord[ord.length >> 1]; }
+    let refDb; if ($('baRef') && $('baRef').value === 'rosa') refDb = NIVEL_REF; else if (voces.length) refDb = voces[0].p.db; else { const ord = lista.map(o => o.p.db - obj(o)).sort((a, b) => a - b); refDb = ord[ord.length >> 1]; }
     ultimoBal = lista.map(o => ({ n: o.c.n, name: o.c.name, tipo: o.t.t, dif: o.p.db - refDb - obj(o), fader: o.p.fd, esRef: voces.length && o.c.n === voces[0].c.n }));
   }
 
@@ -57,13 +127,15 @@
     const lista = C.map(c => ({ c, t: tipoDe(c, C), p: prom[c.n] || {} })).filter(o => o.p.act > 1.5 && isFinite(o.p.db));
     // referencia
     const sel = $('baRef');
-    const opts = '<option value="auto">Referencia: voz principal (automático)</option>' + C.filter(c => !c.mute).map(c => `<option value="${c.n}">Referencia: CH ${c.n} ${c.name}</option>`).join('');
+    const opts = '<option value="auto">Referencia: voz principal (automático)</option><option value="rosa">Referencia: +4 dBu (ruido rosa, 1.23 V)</option>' + C.filter(c => !c.mute).map(c => `<option value="${c.n}">Referencia: CH ${c.n} ${c.name}</option>`).join('');
     if (sel.dataset.o !== opts) { const v = sel.value; sel.innerHTML = opts; sel.dataset.o = opts; if ([...sel.options].some(o => o.value === v)) sel.value = v; }
     let ref = null, refTxt = '';
-    if (sel.value !== 'auto') { ref = lista.find(o => String(o.c.n) === sel.value); if (ref) refTxt = `CH ${ref.c.n} ${ref.c.name}`; }
-    if (!ref) { const voces = lista.filter(o => o.t.t === 'voz').sort((a, b) => b.p.db - a.p.db); if (voces.length) { ref = voces[0]; refTxt = `voz principal (CH ${ref.c.n} ${ref.c.name})`; } }
+    const modoRosa = sel.value === 'rosa';
+    if (!modoRosa && sel.value !== 'auto') { ref = lista.find(o => String(o.c.n) === sel.value); if (ref) refTxt = `CH ${ref.c.n} ${ref.c.name}`; }
+    if (!ref && !modoRosa) { const voces = lista.filter(o => o.t.t === 'voz').sort((a, b) => b.p.db - a.p.db); if (voces.length) { ref = voces[0]; refTxt = `voz principal (CH ${ref.c.n} ${ref.c.name})`; } }
     let refDb, sinVoz = false;
-    if (ref) refDb = ref.p.db - (sel.value !== 'auto' ? 0 : ref.t.ref);
+    if (modoRosa) { refDb = NIVEL_REF; refTxt = '+4 dBu (−14 dBFS, 1.23 V) — la voz principal va aquí'; }
+    else if (ref) refDb = ref.p.db - (sel.value !== 'auto' ? 0 : ref.t.ref);
     else if (lista.length) { const ord = lista.map(o => o.p.db - o.t.ref).sort((a, b) => a - b); refDb = ord[ord.length >> 1]; sinVoz = true; refTxt = 'mediana de la banda (no hay voz sonando)'; }
     if (!lista.length) { $('baBarras').innerHTML = '<div class="hint">Sin instrumentos sonando todavía (o la consola no está enviando medidores).</div>'; $('baDiag').textContent = 'Esperando a que la banda toque…'; return; }
 
@@ -108,7 +180,7 @@
   }
 
   window.F26Balance = {
-    init() { setInterval(tick, 250); },
+    init() { setInterval(tick, 250); initCal(); },
     estado() { return ultimoBal; },
     mover(n, d) { if (!window.F26Control || !F26Control.activo()) { alert('Activa "Control de la consola" arriba.'); return; } F26Control.fader(n, d); },
   };
