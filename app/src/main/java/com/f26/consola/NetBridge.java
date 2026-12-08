@@ -77,6 +77,7 @@ public class NetBridge {
         tcp.put(id, s);
         Thread t = new Thread(() -> {
             try {
+                atarWifi(s);
                 s.setTcpNoDelay(true);
                 s.setKeepAlive(true);
                 s.connect(new InetSocketAddress(host, port), 5000);
@@ -133,6 +134,7 @@ public class NetBridge {
             ds.setReuseAddress(true);
             ds.setBroadcast(true);
             ds.bind(new InetSocketAddress(port));
+            atarWifi(ds);
             udp.put(id, ds);
             Thread t = new Thread(() -> {
                 byte[] buf = new byte[65536];
@@ -356,7 +358,7 @@ public class NetBridge {
                 final String host = base + h;
                 if (host.equals(ip)) continue;
                 pool.execute(() -> {
-                    try (Socket so = new Socket()) { so.connect(new InetSocketAddress(host, port), 700); hallados.add(host); } catch (Exception e) {}
+                    try (Socket so = new Socket()) { atarWifi(so); so.connect(new InetSocketAddress(host, port), 700); hallados.add(host); } catch (Exception e) {}
                 });
             }
             pool.shutdown();
@@ -365,4 +367,19 @@ public class NetBridge {
             js("window.__f26onScan&&__f26onScan(" + id + "," + q(arr.toString()) + ")");
         }).start();
     }
+
+    // El router de la consola no tiene internet: Android manda todo por datos móviles.
+    // Atamos los sockets de la consola al Wi-Fi para que vayan por el router.
+    private Network wifi() {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) act.getSystemService(Activity.CONNECTIVITY_SERVICE);
+            for (Network n : cm.getAllNetworks()) {
+                NetworkCapabilities nc = cm.getNetworkCapabilities(n);
+                if (nc != null && (nc.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || nc.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))) return n;
+            }
+        } catch (Exception e) {}
+        return null;
+    }
+    private void atarWifi(Socket so) { try { Network n = wifi(); if (n != null) n.bindSocket(so); } catch (Exception e) {} }
+    private void atarWifi(DatagramSocket so) { try { Network n = wifi(); if (n != null) n.bindSocket(so); } catch (Exception e) {} }
 }
