@@ -1,0 +1,135 @@
+// F-26 Consola — Dinámica del Main L&R: presets de F-26 Dinámica pasados al compresor y limitador
+// del Fat Channel del Main de la 16R (cero latencia). Umbral calculado con el pico real del Main.
+(function () {
+  const $ = id => document.getElementById(id);
+  const U = () => window.F26Util, C = () => window.F26Control;
+  const B = 'main/ch1';
+
+  // Presets (de F-26 Dinámica, adaptados al compresor estándar de la consola)
+  // obj = dB que debe comprimir en los picos; mk = compensación
+  const PRE = [
+    { id: 'orq', n: 'Orquesta en vivo', r: 2, obj: 3, atk: 20, rel: 150, mk: 1.5, txt: 'Pega la mezcla y controla los golpes de metales sin quitar vida.' },
+    { id: 'voz', n: 'Voz al frente', r: 3, obj: 4, atk: 10, rel: 120, mk: 2, txt: 'Más control para que la voz no se pierda cuando sube la orquesta.' },
+    { id: 'bus', n: 'Bus de mezcla', r: 2, obj: 2, atk: 30, rel: 250, mk: 1, txt: 'Compresión suave de pegamento, attack lento deja pasar el golpe.' },
+    { id: 'mas', n: 'Mastering suave', r: 1.5, obj: 1.5, atk: 30, rel: 400, mk: 0.5, txt: 'Casi transparente: solo redondea los picos.' },
+    { id: 'fue', n: 'Evento grande', r: 4, obj: 5, atk: 10, rel: 120, mk: 2.5, txt: 'Controla fuerte para proteger el sistema con mucho volumen.' },
+  ];
+  let sel = 'orq'; try { sel = localStorage.getItem('f26_mainPre') || 'orq'; } catch (e) {}
+  let auto = false, log = [], picos = [], ultimoAuto = 0, claves = null, avisado = false;
+
+  // ---- Claves del Main (se buscan en el estado de la consola) ----
+  function aplanar(o, pre, out) { if (o && typeof o === 'object' && !(o instanceof Uint8Array) && !Array.isArray(o)) { for (const k in o) aplanar(o[k], pre ? pre + '/' + k : k, out); } else out.push(pre); return out; }
+  function buscarClaves() {
+    const cl = window.F26.cliente && F26.cliente(); if (!cl) return null;
+    let todas = []; try { todas = aplanar(cl.state._data.toJSON(), '', []); } catch (e) { return null; }
+    const del = todas.filter(k => k.startsWith(B + '/'));
+    if (!del.length) return null;
+    const f = re => del.find(k => re.test(k)) || null;
+    return { todas: del,
+      on: f(/\/comp\/on$/), thr: f(/\/comp\/threshold$/), ratio: f(/\/comp\/ratio$/), atk: f(/\/comp\/attack$/), rel: f(/\/comp\/release$/), gain: f(/\/comp\/gain$/),
+      model: f(/\/opt\/compmodel$/), lim: f(/\/limit\/limiteron$/), limThr: f(/\/limit\/threshold$/) };
+  }
+  const leer = k => k ? C().leer(k) : null;
+
+  // ---- Lectura del compresor del Main ----
+  function compActual() {
+    const k = claves; if (!k || !k.thr) return null;
+    const v = { on: !!leer(k.on), thr: U().compThr(leer(k.thr)), r: U().compRat(leer(k.ratio)), mk: U().compGain(leer(k.gain)),
+      atk: k.atk ? U().compAtk.ms(leer(k.atk)) : null, rel: k.rel ? U().compRel.ms(leer(k.rel)) : null, lim: !!leer(k.lim), model: leer(k.model) };
+    v.std = v.model == null || v.model < 0.05; return v;
+  }
+
+  // Pico del Main (percentil 95 de los últimos 10 s), llevado a la entrada del compresor:
+  // medidor del Main (post-fader) − fader − compensación, y se deshace la curva del compresor.
+  function picoMain() { const ps = picos.map(p => p.v).sort((a, b) => b - a); return ps.length >= 20 ? ps[Math.floor(ps.length * 0.05)] : null; }
+  function entradaComp(cmp) {
+    const m = window.F26.main(), pk = picoMain(); if (pk == null) return null;
+    const fd = U().faderToDb(m.volume); if (!isFinite(fd)) return null;
+    let y = pk - fd; if (!cmp || !cmp.on) return y;
+    y -= cmp.mk; return y <= cmp.thr ? y : cmp.thr + (y - cmp.thr) * cmp.r;
+  }
+  const grDe = (inp, thr, r) => inp != null && inp > thr ? (inp - thr) * (1 - 1 / r) : 0;
+
+  const hora = () => new Date().toLocaleTimeString('es-DO', { hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true });
+  function bit(t, tipo) { log.unshift({ h: hora(), t, tipo }); log = log.slice(0, 60);
+    $('mnLog').innerHTML = log.map(l => `<div style="padding:4px 0;border-bottom:1px solid var(--line)"><span style="color:var(--dim)">${l.h}</span> ${l.tipo === 'auto' ? '🤖' : 'ℹ️'} ${l.t}</div>`).join(''); }
+
+  // ---- Aplicar preset ----
+  function aplicar(p, motivo) {
+    if (!claves || !claves.thr) { C().activo() ? avisoClaves() : C().grupo([], ''); return false; }
+    const cmp = compActual(), inp = entradaComp(cmp);
+    const thr = inp != null ? Math.max(-56, Math.min(0, Math.round(inp - p.obj / (1 - 1 / p.r)))) : -20;
+    const k = claves, cambios = [[k.thr, U().inv2.thr(thr)], [k.ratio, U().inv2.ratio(p.r)], [k.gain, U().inv2.gain(p.mk)]];
+    if (k.atk) cambios.push([k.atk, U().compAtk.v(p.atk)]); if (k.rel) cambios.push([k.rel, U().compRel.v(p.rel)]);
+    if (k.model && !cmp.std) cambios.push([k.model, 0]);
+    cambios.push([k.on, 1]); if (k.lim) cambios.push([k.lim, 1]);
+    const desc = `Main: ${p.n} · umbral ${thr} dB · ${p.r}:1 · attack ${p.atk} ms · release ${p.rel} ms · +${p.mk} dB${k.lim ? ' · limitador ON' : ''}`;
+    if (!C().grupo(cambios, desc)) return false;
+    bit(desc + (inp == null ? ' <span style="color:var(--dim)">— sin medir el pico todavía: umbral de arranque −20 dB, el automático lo corrige</span>' : ` <span style="color:var(--dim)">— pico a la entrada ≈${inp.toFixed(1)} dB${motivo ? ', ' + motivo : ''}</span>`), motivo ? 'auto' : 'info');
+    return true;
+  }
+  function avisoClaves() {
+    if (avisado) return; avisado = true;
+    const l = claves ? claves.todas : [];
+    window.dlog && dlog('claves del Main (' + l.length + '): ' + l.filter(x => /comp|limit|opt/.test(x)).join(', ').slice(0, 900));
+    bit(claves ? 'No encontré el compresor del Main en lo que manda la consola. Toca «Compartir diagnóstico» en la pestaña Consola y mándamelo para calibrarlo.' : 'Conecta la consola primero.', 'info');
+  }
+  function mover(campo, paso) {
+    const cmp = compActual(); if (!cmp) return avisoClaves();
+    if (campo === 'thr') { const n = Math.max(-56, Math.min(0, cmp.thr + paso)); C().cambiar(claves.thr, U().inv2.thr(n), `Main umbral ${n.toFixed(0)} dB`); }
+    if (campo === 'ratio') { const n = Math.max(1, Math.min(20, paso > 0 ? cmp.r * 1.5 : cmp.r / 1.5)); C().cambiar(claves.ratio, U().inv2.ratio(n), `Main ratio ${n.toFixed(1)}:1`); }
+    if (campo === 'on') C().cambiar(claves.on, cmp.on ? 0 : 1, `Main compresor ${cmp.on ? 'OFF' : 'ON'}`);
+    if (campo === 'lim' && claves.lim) C().cambiar(claves.lim, cmp.lim ? 0 : 1, `Main limitador ${cmp.lim ? 'OFF' : 'ON'}`);
+    pintar();
+  }
+
+  // ---- Automático: mantiene la reducción del preset moviendo el umbral de a 3 dB ----
+  function automatico() {
+    if (!auto || !C().activo() || !claves || !claves.thr) return;
+    if (Date.now() - ultimoAuto < 30000) return;
+    const cmp = compActual(), p = PRE.find(x => x.id === sel), inp = entradaComp(cmp);
+    if (!cmp || !cmp.on || inp == null || inp < -45) return;   // la banda no está sonando
+    const gr = grDe(inp, cmp.thr, cmp.r);
+    let paso = 0; if (gr < p.obj - 1.5) paso = -3; else if (gr > p.obj + 2.5) paso = 3;
+    if (!paso) return;
+    const n = Math.max(-56, Math.min(0, cmp.thr + paso)); if (n === cmp.thr) return;
+    if (C().cambiar(claves.thr, U().inv2.thr(n), `Main umbral ${n} dB (automático)`)) {
+      ultimoAuto = Date.now();
+      bit(`Main: umbral ${cmp.thr.toFixed(0)} → ${n} dB <span style="color:var(--dim)">— comprimía ≈${gr.toFixed(1)} dB, el preset «${p.n}» quiere ≈${p.obj} dB</span>`, 'auto');
+    }
+  }
+
+  // ---- Pantalla ----
+  function pintar() {
+    const cmp = compActual(), p = PRE.find(x => x.id === sel), inp = entradaComp(cmp), pk = picoMain();
+    $('mnPres').innerHTML = PRE.map(x => `<button class="${x.id === sel ? '' : 'sec'}" data-id="${x.id}" style="width:auto;margin:0">${x.n}</button>`).join('');
+    $('mnTxt').innerHTML = `<b>${p.n}</b>: ${p.txt} Ratio ${p.r}:1 · comprime ≈${p.obj} dB · attack ${p.atk} ms · release ${p.rel} ms · compensación +${p.mk} dB · limitador ON.`;
+    if (!cmp) { $('mnKv').innerHTML = `<div style="grid-column:1/-1"><b>—</b><span>${claves ? 'Compresor del Main no encontrado' : 'Conecta la consola'}</span></div>`; $('mnEst').textContent = claves ? 'sin compresor' : 'desconectado'; return; }
+    const gr = cmp.on ? grDe(inp, cmp.thr, cmp.r) : 0;
+    $('mnEst').textContent = cmp.on ? (cmp.lim ? 'comp + limitador' : 'compresor ON') : 'compresor OFF';
+    $('mnKv').innerHTML = `<div><b>${cmp.thr.toFixed(1)} dB</b><span>Umbral</span></div><div><b>${cmp.r.toFixed(1)}:1</b><span>Ratio</span></div>
+      <div><b>+${cmp.mk.toFixed(1)} dB</b><span>Compensación</span></div><div class="${cmp.lim ? '' : 'off'}"><b>${cmp.lim ? 'ON' : 'OFF'}</b><span>Limitador</span></div>
+      ${cmp.atk != null ? `<div><b>${cmp.atk.toFixed(1)} ms</b><span>Attack</span></div><div><b>${cmp.rel.toFixed(0)} ms</b><span>Release</span></div>` : ''}
+      <div class="${gr > 0.5 ? '' : 'off'}"><b>${cmp.on && inp != null ? '≈' + gr.toFixed(1) + ' dB' : '—'}</b><span>Comprime (aprox.)</span></div>
+      <div><b>${pk != null ? pk.toFixed(1) : '—'}</b><span>Pico Main dBFS</span></div>`;
+    $('mnAviso').innerHTML = !cmp.std ? '<div class="zona alto"><b>El Main usa otro modelo de compresor</b><div>Al aplicar un preset se cambia al compresor Estándar (es el que está calibrado).</div></div>'
+      : cmp.on && inp != null && gr > p.obj + 4 ? `<div class="zona alto"><b>Aplasta ≈${gr.toFixed(0)} dB</b><div>Más de lo que pide «${p.n}». Sube el umbral o activa el automático.</div></div>`
+      : cmp.on && inp != null && inp > -45 && gr < 0.5 ? '<div class="zona bajo"><b>Casi no comprime</b><div>El umbral está por encima de los picos del Main.</div></div>' : '';
+  }
+
+  function init() {
+    $('mnPres').onclick = e => { const b = e.target.closest('button'); if (!b) return; sel = b.dataset.id; try { localStorage.setItem('f26_mainPre', sel); } catch (x) {} pintar(); };
+    $('mnAplicar').onclick = () => { aplicar(PRE.find(x => x.id === sel)); pintar(); };
+    $('mnThrM').onclick = () => mover('thr', -3); $('mnThrP').onclick = () => mover('thr', 3);
+    $('mnRatM').onclick = () => mover('ratio', -1); $('mnRatP').onclick = () => mover('ratio', 1);
+    $('mnOn').onclick = () => mover('on'); $('mnLim').onclick = () => mover('lim');
+    $('mnAuto').onchange = e => { auto = e.target.checked; bit(auto ? 'Automático del Main activado: mueve el umbral de a 3 dB, como máximo cada 30 s' : 'Automático del Main apagado', 'info'); };
+    setInterval(() => {   // muestreo del medidor del Main
+      const m = window.F26.main && F26.main(); if (!m) return; const now = Date.now(), v = Math.max(m.meterL, m.meterR);
+      picos = picos.filter(p => now - p.t < 10000); if (v > -60) picos.push({ t: now, v });
+    }, 100);
+    setInterval(() => { if (!claves || !claves.thr) claves = buscarClaves(); if (claves && !claves.thr && claves.todas.length > 20) avisoClaves(); automatico(); if (!$('panelMain').hidden) pintar(); }, 1000);
+    pintar();
+  }
+  window.F26Main = { init };
+})();

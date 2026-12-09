@@ -18,6 +18,10 @@ Cada cambio que se sube a este repositorio compila una APK nueva sola, en la pes
 
 El botón **Demo** muestra la app funcionando sin consola.
 
+## Main L&R (dinámica)
+
+Pestaña **Main**: aplica los presets de F-26 Dinámica (orquesta en vivo, voz al frente, bus de mezcla, mastering suave, evento grande) al compresor y al limitador del Fat Channel del Main. El umbral sale del pico real del Main; con **Automático** lo mantiene moviéndolo de a 3 dB. Todo se deshace con **Deshacer**.
+
 ## Registro de canales
 
 - **Guardar registro ahora** guarda nombres, faders, mutes, ganancia, 48V y HPF dentro de la app, con fecha y nota.

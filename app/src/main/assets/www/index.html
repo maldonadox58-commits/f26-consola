@@ -152,7 +152,7 @@
     <span class="ctlon">🔓 CONTROL ACTIVADO</span>
     <button id="undoBtn" class="sec">Deshacer</button></div>
 </header>
-<div class="tabs"><button id="tabConsola" class="on">Consola</button><button id="tabEscuchar">Escuchar</button><button id="tabFase">Fase</button><button id="tabBalance">Balance</button><button id="tabPiloto">Piloto</button></div>
+<div class="tabs"><button id="tabConsola" class="on">Consola</button><button id="tabEscuchar">Escuchar</button><button id="tabFase">Fase</button><button id="tabBalance">Balance</button><button id="tabPiloto">Piloto</button><button id="tabMain">Main</button></div>
 <section id="panelEscuchar" hidden>
   <div class="card">
     <div class="row"><b style="font-size:15px">Escuchar la mezcla</b><span id="esEstado" class="pill">detenido</span></div>
@@ -217,6 +217,24 @@
     Prioridad: 1) compresores que no comprimen o aplastan · 2) instrumentos fuera de balance respecto a la voz · 3) EQ: corta zonas cargadas y quita cortes donde falta (si el EQ está permitido).<br>
     <b>Nunca</b> toca: mutes, la voz de referencia, los canales marcados abajo, ni los monitores. Del GEQ del Main solo toca los agudos por clima (si está marcado). El feedback lo maneja la pestaña Escuchar.<br>
     Necesita: Control activado, consola conectada y la banda tocando. Para EQ también necesita la pestaña Escuchar escuchando.</div></div>
+</section>
+<section id="panelMain" hidden style="padding:12px">
+  <div class="card">
+    <div class="row"><b style="font-size:15px">Dinámica del Main L&amp;R</b><span id="mnEst" class="pill">—</span></div>
+    <div class="hint" style="margin-top:4px">Presets de <b>F-26 Dinámica</b> aplicados al compresor y al limitador del Fat Channel del Main de la consola. Sin latencia: procesa la propia 16R. El umbral se calcula con el pico real del Main (últimos 10 s), así que aplícalo con la banda tocando.</div>
+    <div id="mnPres" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px"></div>
+    <div id="mnTxt" class="hint" style="font-size:13px;line-height:1.45"></div>
+    <button id="mnAplicar">Aplicar preset al Main</button>
+    <div class="kv" id="mnKv" style="margin-top:10px"></div>
+    <div id="mnAviso"></div>
+    <div class="ctrlrow" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">
+      <button class="sec" id="mnThrM">Umbral −3</button><button class="sec" id="mnThrP">Umbral +3</button>
+      <button class="sec" id="mnRatM">Ratio ↓</button><button class="sec" id="mnRatP">Ratio ↑</button>
+      <button class="sec" id="mnOn">Comp ON/OFF</button><button class="sec" id="mnLim">Limitador ON/OFF</button></div>
+    <label style="display:block;margin-top:10px;font-size:13px"><input type="checkbox" id="mnAuto"> Automático: mantener la compresión del preset (mueve el umbral de a 3 dB, máximo cada 30 s)</label>
+    <div class="hint">Cada cambio se puede deshacer con <b>Deshacer</b>. Necesita "Control de la consola" activado. El de-esser por banda y el release de dos etapas de F-26 Dinámica no existen en la consola: aquí se usa su compresor estándar.</div>
+  </div>
+  <div class="card"><b>Bitácora del Main</b><div id="mnLog" style="font-size:12px;margin-top:6px;max-height:260px;overflow:auto"></div></div>
 </section>
 <section id="panelBalance" hidden style="padding:12px">
   <div class="card">
@@ -318,6 +336,7 @@ if (window.NativeNet){
 <script src="balance.js"></script>
 <script src="clima.js"></script>
 <script src="piloto.js"></script>
+<script src="main.js"></script>
 <script>
 (function(){ const f=window.__f26onTcp; let rx=0, nrx=0;
   window.__f26onTcp=(id,ev,p)=>{ if(ev==='data'){ rx+=Math.round(p.length*3/4); nrx++; if(nrx<=40) dlog(`TCP #${id} recibí ${Math.round(p.length*3/4)} bytes (total ${rx})`); } else dlog(`TCP #${id} ${ev}${p?': '+p:''}`); return f(id,ev,p); };
@@ -820,11 +839,11 @@ function compararRegs(A, B){
 }
 
 // ---------- Pestañas y puente para Escuchar ----------
-window.F26 = { canales: () => state.channels.map(c => ({ ...c, hz: eqHz, db: eqDb, hpfHz: c.hpf > 0.001 ? hpfHz(c.hpf) : 0 })) };
+window.F26 = { canales: () => state.channels.map(c => ({ ...c, hz: eqHz, db: eqDb, hpfHz: c.hpf > 0.001 ? hpfHz(c.hpf) : 0 })), main: () => state.main, cliente: () => client };
 function tab(n){ if (n !== 'c'){ $('sheet').hidden = true; abiertoCh = null; }
-  [['c','tabConsola','panelConsola'],['e','tabEscuchar','panelEscuchar'],['f','tabFase','panelFase'],['b','tabBalance','panelBalance'],['p','tabPiloto','panelPiloto']].forEach(([k,t,p]) => { $(t).classList.toggle('on', n===k); $(p).hidden = n!==k; }); }
-$('tabConsola').onclick = () => tab('c'); $('tabEscuchar').onclick = () => tab('e'); $('tabFase').onclick = () => tab('f'); $('tabBalance').onclick = () => tab('b'); $('tabPiloto').onclick = () => tab('p');
-F26Escuchar.init(); F26Fase.init(); F26Balance.init(); F26Piloto.init(); F26Clima.init();
+  [['c','tabConsola','panelConsola'],['e','tabEscuchar','panelEscuchar'],['f','tabFase','panelFase'],['b','tabBalance','panelBalance'],['p','tabPiloto','panelPiloto'],['m','tabMain','panelMain']].forEach(([k,t,p]) => { $(t).classList.toggle('on', n===k); $(p).hidden = n!==k; }); }
+$('tabConsola').onclick = () => tab('c'); $('tabEscuchar').onclick = () => tab('e'); $('tabFase').onclick = () => tab('f'); $('tabBalance').onclick = () => tab('b'); $('tabPiloto').onclick = () => tab('p'); $('tabMain').onclick = () => tab('m');
+F26Escuchar.init(); F26Fase.init(); F26Balance.init(); F26Piloto.init(); F26Clima.init(); F26Main.init();
 
 // ---------- Resumen periódico en el diagnóstico ----------
 setInterval(() => {
