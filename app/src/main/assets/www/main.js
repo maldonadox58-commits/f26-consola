@@ -68,11 +68,19 @@
     bit(desc + (inp == null ? ' <span style="color:var(--dim)">— sin medir el pico todavía: umbral de arranque −20 dB, el automático lo corrige</span>' : ` <span style="color:var(--dim)">— pico a la entrada ≈${inp.toFixed(1)} dB${motivo ? ', ' + motivo : ''}</span>`), motivo ? 'auto' : 'info');
     return true;
   }
+  function reporte() {
+    const cl = window.F26.cliente && F26.cliente(); if (!cl) return 'sin conexión';
+    let todas = []; try { todas = aplanar(cl.state._data.toJSON(), '', []); } catch (e) { return 'error leyendo estado: ' + e.message; }
+    const main = todas.filter(k => k.startsWith('main/'));
+    const dyn = todas.filter(k => !/^line\//.test(k) && /comp|limit|dyn|gate/i.test(k));
+    const raices = [...new Set(todas.map(k => k.split('/')[0]))];
+    return `F-26 Consola · claves del Main\nRaíces (${raices.length}): ${raices.join(', ')}\n\nMain (${main.length}):\n${main.join('\n')}\n\nDinámica fuera de canales (${dyn.length}):\n${dyn.join('\n')}`;
+  }
   function avisoClaves() {
     if (avisado) return; avisado = true;
-    const l = claves ? claves.todas : [];
-    window.dlog && dlog('claves del Main (' + l.length + '): ' + l.filter(x => /comp|limit|opt/.test(x)).join(', ').slice(0, 900));
-    bit(claves ? 'No encontré el compresor del Main en lo que manda la consola. Toca «Compartir diagnóstico» en la pestaña Consola y mándamelo para calibrarlo.' : 'Conecta la consola primero.', 'info');
+    const r = reporte(); window.dlog && dlog(r.replace(/\n/g, ' | ').slice(0, 1500));
+    $('mnClaves').hidden = !claves;
+    bit(claves ? 'No encontré el compresor del Main en lo que manda la consola. Toca «Enviar claves del Main» y mándame ese texto para calibrarlo.' : 'Conecta la consola primero.', 'info');
   }
   function mover(campo, paso) {
     const cmp = compActual(); if (!cmp) return avisoClaves();
@@ -122,6 +130,7 @@
     $('mnAplicar').onclick = () => { aplicar(PRE.find(x => x.id === sel)); pintar(); };
     $('mnThrM').onclick = () => mover('thr', -3); $('mnThrP').onclick = () => mover('thr', 3);
     $('mnRatM').onclick = () => mover('ratio', -1); $('mnRatP').onclick = () => mover('ratio', 1);
+    $('mnClaves').onclick = () => { const t = reporte(); window.NativeNet && NativeNet.share ? NativeNet.share('Claves del Main F-26', t) : (navigator.clipboard && navigator.clipboard.writeText(t)); };
     $('mnOn').onclick = () => mover('on'); $('mnLim').onclick = () => mover('lim');
     $('mnAuto').onchange = e => { auto = e.target.checked; bit(auto ? 'Automático del Main activado: mueve el umbral de a 3 dB, como máximo cada 30 s' : 'Automático del Main apagado', 'info'); };
     setInterval(() => {   // muestreo del medidor del Main
