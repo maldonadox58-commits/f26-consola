@@ -19,9 +19,21 @@
 
   // ---- Claves del Main (se buscan en el estado de la consola) ----
   function aplanar(o, pre, out) { if (o && typeof o === 'object' && !(o instanceof Uint8Array) && !Array.isArray(o)) { for (const k in o) aplanar(o[k], pre ? pre + '/' + k : k, out); } else out.push(pre); return out; }
+  // El estado completo llega en el volcado zlib de la consola; el caché solo guarda los cambios (PV).
+  function zlibClaves(o, pre, out, prof) {
+    if (o == null || typeof o !== 'object' || o instanceof Uint8Array || prof > 12) { if (pre) out.push(pre); return out; }
+    const ks = Object.keys(o); if (pre && (Object.getOwnPropertySymbols(o).length || !ks.length)) out.push(pre);
+    for (const k of ks) zlibClaves(o[k], pre ? pre + '/' + k : k, out, prof + 1); return out;
+  }
+  function todasClaves(cl) {
+    const set = new Set();
+    try { zlibClaves(cl.zlibData, '', [], 0).forEach(k => set.add(k)); } catch (e) {}
+    try { aplanar(cl.state._data.toJSON(), '', []).forEach(k => set.add(k)); } catch (e) {}
+    return [...set];
+  }
   function buscarClaves() {
     const cl = window.F26.cliente && F26.cliente(); if (!cl) return null;
-    let todas = []; try { todas = aplanar(cl.state._data.toJSON(), '', []); } catch (e) { return null; }
+    const todas = todasClaves(cl);
     const del = todas.filter(k => k.startsWith(B + '/'));
     if (!del.length) return null;
     const f = re => del.find(k => re.test(k)) || null;
@@ -64,13 +76,13 @@
     if (k.model && !cmp.std) cambios.push([k.model, 0]);
     cambios.push([k.on, 1]); if (k.lim) cambios.push([k.lim, 1]);
     const desc = `Main: ${p.n} · umbral ${thr} dB · ${p.r}:1 · attack ${p.atk} ms · release ${p.rel} ms · +${p.mk} dB${k.lim ? ' · limitador ON' : ''}`;
-    if (!C().grupo(cambios, desc)) return false;
+    if (!C().grupo(cambios.filter(c => c[0]), desc)) return false;
     bit(desc + (inp == null ? ' <span style="color:var(--dim)">— sin medir el pico todavía: umbral de arranque −20 dB, el automático lo corrige</span>' : ` <span style="color:var(--dim)">— pico a la entrada ≈${inp.toFixed(1)} dB${motivo ? ', ' + motivo : ''}</span>`), motivo ? 'auto' : 'info');
     return true;
   }
   function reporte() {
     const cl = window.F26.cliente && F26.cliente(); if (!cl) return 'sin conexión';
-    let todas = []; try { todas = aplanar(cl.state._data.toJSON(), '', []); } catch (e) { return 'error leyendo estado: ' + e.message; }
+    const todas = todasClaves(cl); if (!todas.length) return 'la consola todavía no mandó su estado (zlib: ' + (cl.zlibData ? 'sí' : 'no') + ')';
     const main = todas.filter(k => k.startsWith('main/'));
     const dyn = todas.filter(k => !/^line\//.test(k) && /comp|limit|dyn|gate/i.test(k));
     const raices = [...new Set(todas.map(k => k.split('/')[0]))];
@@ -79,7 +91,7 @@
   function avisoClaves() {
     if (avisado) return; avisado = true;
     const r = reporte(); window.dlog && dlog(r.replace(/\n/g, ' | ').slice(0, 1500));
-    $('mnClaves').hidden = !claves;
+    
     bit(claves ? 'No encontré el compresor del Main en lo que manda la consola. Toca «Enviar claves del Main» y mándame ese texto para calibrarlo.' : 'Conecta la consola primero.', 'info');
   }
   function mover(campo, paso) {
