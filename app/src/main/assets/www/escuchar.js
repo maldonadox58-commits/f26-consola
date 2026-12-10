@@ -335,9 +335,45 @@
       } else if (d < 0) sug = `<div class="sug">Antes de subir con EQ, revisa que nada esté cortando ahí (HPF, GEQ) y el balance de faders.</div>`;
       html += `<div class="zona ${d > 0 ? 'alto' : 'bajo'}"><b>${z.n}: ${d > 0 ? '+' : '−'}${Math.abs(d).toFixed(1)} dB</b> <span>(peor en ${fmtF(fz)})</span><div>${d > 0 ? z.msgAlto : z.msgBajo}</div>${sug}</div>`;
     }
+    html += eqMainBloque(b => dev(b), idx);
     if (!hall) html = '<div class="zona ok"><b>Balance tonal dentro de ±3 dB.</b><div>No se ve ninguna zona fuera de lugar respecto a la curva de referencia.</div></div>';
     $('esDiag').innerHTML = avisoNivel + html + `<div class="hint">Basado en ${Math.round(longCount * 2048 / sr)} s de audio. Comparado contra: ${objetivo === 'rosa' ? 'ruido rosa (plano)' : objetivo === 'ref' && refCurva ? 'referencia «' + refCurva.nombre + '»' : 'curva típica en vivo (−1.5 dB/oct)'}. Las sugerencias usan los nombres, medidores y EQ actuales de la consola.</div>`;
   }
+
+  // ---------- EQ paramétrico del Main (4 bandas): tono de la mezcla con la banda tocando ----------
+  // Escala asumida igual a la de los canales (±15 dB, 36 Hz…18 kHz) hasta confirmarla con UC Surface.
+  const EQM = [
+    { k: 'low', n: 'Grave', lo: 40, hi: 125, f: null },
+    { k: 'lowmid', n: 'Medio-grave', lo: 160, hi: 630, f: 'lowmidfreq' },
+    { k: 'himid', n: 'Medio-agudo', lo: 1000, hi: 5000, f: 'himidfreq' },
+    { k: 'hi', n: 'Agudo', lo: 8000, hi: 16000, f: null },
+  ];
+  const eqInvDb = db => Math.max(0, Math.min(1, db / 30 + 0.5)), eqInvHz = hz => Math.max(0, Math.min(1, Math.log(hz / 36) / Math.log(500)));
+  let eqMainPend = null;
+  function eqMainBloque(dev, idx) {
+    if (!window.F26Control || !F26Control.leer) return '';
+    const U = window.F26Util, M = 'main/ch1/eq/';
+    if (F26Control.leer(M + 'lowgain') == null) return '';
+    const cambios = [], txt = [];
+    for (const z of EQM) {
+      const bs = idx.filter(b => ISO[b] >= z.lo && ISO[b] <= z.hi); if (!bs.length) continue;
+      const d = bs.reduce((s, b) => s + dev(b), 0) / bs.length; if (Math.abs(d) < 3) continue;
+      const actual = U.eqDb(F26Control.leer(M + z.k + 'gain'));
+      let paso = d > 0 ? -3 : 3;
+      if (paso > 0 && (d > -4 || actual >= 3)) continue;           // subir solo si falta claramente, y nunca más de +3
+      const nuevo = Math.max(-9, Math.min(3, actual + paso)); if (nuevo === actual) continue;
+      cambios.push([M + z.k + 'gain', eqInvDb(nuevo)]);
+      let fTxt = '';
+      if (z.f) { const peor = bs.reduce((a, b) => (d > 0 ? dev(b) > dev(a) : dev(b) < dev(a)) ? b : a); cambios.push([M + z.f, eqInvHz(ISO[peor])]); fTxt = ' en ' + fmtF(ISO[peor]); }
+      txt.push(`${z.n}${fTxt}: ${actual.toFixed(1)} → ${nuevo.toFixed(1)} dB <span style="color:var(--dim)">(${d > 0 ? 'sobra' : 'falta'} ${Math.abs(d).toFixed(1)} dB)</span>`);
+    }
+    if (!cambios.length) return '<div class="zona ok"><b>EQ paramétrico del Main</b><div>No hace falta tocarlo: las 4 zonas están dentro de ±3 dB.</div></div>';
+    cambios.push([M + 'eqallon', 1]); eqMainPend = { cambios, desc: 'EQ del Main: ' + txt.map(t => t.replace(/<[^>]+>/g, '')).join(' · ') };
+    return `<div class="zona alto"><b>EQ paramétrico del Main (tono de la mezcla)</b><div>${txt.join('<br>')}</div>
+      <div class="ctrlrow"><button onclick="F26EqMain.aplicar()">Aplicar al EQ del Main (pasos de 3 dB)</button></div>
+      <div class="hint">El GEQ corrige la sala con ruido rosa; este EQ corrige el tono de la mezcla con música. Se deshace con Deshacer. Escala en dB por confirmar con UC Surface.</div></div>`;
+  }
+  window.F26EqMain = { aplicar: () => { if (eqMainPend && F26Control.grupo(eqMainPend.cambios, eqMainPend.desc)) { eqMainPend = null; $('esDiag').insertAdjacentHTML('afterbegin', '<div class="zona ok"><b>✓ EQ del Main aplicado</b><div>Deja sonar 10–20 s y vuelve a analizar para ver el resultado.</div></div>'); } } };
 
   // ---------- Ruido rosa: medir el sistema contra una curva plana ----------
   function medirRosa() {
