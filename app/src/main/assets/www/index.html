@@ -434,7 +434,10 @@ async function conectar(){
   setStatus('buscando consola en la red…');
   let found = [];
   try { found = await Client.discover(ip ? 4000 : 8000); } catch(e){ console.warn(e); }
-  const dev = found.find(d => /16R|StudioLive/i.test(d.name||'')) || found[0];
+  let dev = found.find(d => /16R|StudioLive/i.test(d.name||'')) || found[0];
+  const miIp = window.NativeNet && NativeNet.localIp ? NativeNet.localIp() : '';
+  let sinDhcp = false;
+  if (dev && dev.ip.startsWith('169.254.') && miIp && !miIp.startsWith('169.254.')){ sinDhcp = true; dlog(`la consola anuncia ${dev.ip}: no recibió IP del router (${miIp.replace(/\.\d+$/, '.x')})`); dev = null; if (ip.startsWith('169.254.')) ip = ''; }
   if (dev){
     if (ip && ip !== dev.ip) dlog(`la consola ahora está en ${dev.ip} (antes ${ip})`);
     ip = dev.ip; state.consola = { name: dev.name || 'StudioLive', ip, serial: dev.serial }; $('ip').value = ip;
@@ -450,7 +453,9 @@ async function conectar(){
       const nuevo = hall.includes(ip) ? ip : hall[0];
       if (ip && ip !== nuevo) dlog(`la consola ahora está en ${nuevo} (antes ${ip})`);
       ip = nuevo; $('ip').value = ip; state.consola = { name:'StudioLive', ip };
-    } else if (!ip){ setStatus('no encontré la consola: escribe su IP'); $('btnCon').textContent='Conectar'; return; }
+    } else if (sinDhcp){ setStatus('la consola no tomó IP del router'); $('btnCon').textContent='Conectar';
+      toast('La consola está en 169.254 (el router no le dio IP). En la consola: Red › Dinámico › Aplicar, o apágala y préndela con el router ya encendido. Después toca Conectar.'); return; }
+    else if (!ip){ setStatus('no encontré la consola: escribe su IP'); $('btnCon').textContent='Conectar'; return; }
     else state.consola = { name:'StudioLive', ip };
   }
   try { localStorage.setItem('f26c_ip', ip); } catch(e){}
