@@ -7,14 +7,14 @@
 
   // Presets (de F-26 Dinámica, adaptados al compresor estándar de la consola)
   // obj = dB que debe comprimir en los picos; mk = compensación
-  // El Main de la 16R tiene un compresor de una perilla: umbral, "compression" (cantidad) y ganancia; sin ratio/attack/release.
-  // amt = cantidad de compresión (%); r = ratio aproximado que se usa solo para calcular el umbral.
+  // Según las claves que mandó tu consola, el Main tiene el compresor estándar completo
+  // (umbral, ratio, attack, release, ganancia, soft knee) y limitador — mismas escalas que los canales.
   const PRE = [
-    { id: 'orq', n: 'Orquesta en vivo', amt: 40, r: 2, obj: 3, mk: 1.5, txt: 'Pega la mezcla y controla los golpes de metales sin quitar vida.' },
-    { id: 'voz', n: 'Voz al frente', amt: 55, r: 3, obj: 4, mk: 2, txt: 'Más control para que la voz no se pierda cuando sube la orquesta.' },
-    { id: 'bus', n: 'Bus de mezcla', amt: 30, r: 2, obj: 2, mk: 1, txt: 'Compresión suave de pegamento.' },
-    { id: 'mas', n: 'Mastering suave', amt: 20, r: 1.5, obj: 1.5, mk: 0.5, txt: 'Casi transparente: solo redondea los picos.' },
-    { id: 'fue', n: 'Evento grande', amt: 70, r: 4, obj: 5, mk: 2.5, txt: 'Controla fuerte para proteger el sistema con mucho volumen.' },
+    { id: 'orq', n: 'Orquesta en vivo', r: 2, atk: 20, rel: 150, obj: 3, mk: 1.5, txt: 'Pega la mezcla y controla los golpes de metales sin quitar vida.' },
+    { id: 'voz', n: 'Voz al frente', r: 3, atk: 15, rel: 120, obj: 4, mk: 2, txt: 'Más control para que la voz no se pierda cuando sube la orquesta.' },
+    { id: 'bus', n: 'Bus de mezcla', r: 2, atk: 30, rel: 200, obj: 2, mk: 1, txt: 'Compresión suave de pegamento.' },
+    { id: 'mas', n: 'Mastering suave', r: 1.5, atk: 30, rel: 250, obj: 1.5, mk: 0.5, txt: 'Casi transparente: solo redondea los picos.' },
+    { id: 'fue', n: 'Evento grande', r: 4, atk: 10, rel: 100, obj: 5, mk: 2.5, txt: 'Controla fuerte para proteger el sistema con mucho volumen.' },
   ];
   let sel = 'orq'; try { sel = localStorage.getItem('f26_mainPre') || 'orq'; } catch (e) {}
   let auto = false, log = [], picos = [], ultimoAuto = 0, claves = null, avisado = false;
@@ -40,7 +40,7 @@
     if (!del.length) return null;
     const f = re => del.find(k => re.test(k)) || null;
     return { todas: del,
-      on: f(/\/comp\/on$/), thr: f(/\/comp\/threshold$/), amt: f(/\/comp\/compression$/), gain: f(/\/comp\/gain$/), red: f(/\/comp\/reduction$/),
+      on: f(/\/comp\/on$/), thr: f(/\/comp\/threshold$/), rat: f(/\/comp\/ratio$/), atk: f(/\/comp\/attack$/), rel: f(/\/comp\/release$/), knee: f(/\/comp\/softknee$/), model: f(/\/opt\/compmodel$/), gain: f(/\/comp\/gain$/), red: f(/\/comp\/reduction$/),
       lim: f(/\/limit\/limiteron$/), limThr: f(/\/limit\/threshold$/), limRed: f(/\/limit\/reduction$/) };
   }
   const leer = k => k ? C().leer(k) : null;
@@ -49,9 +49,9 @@
   let redVista = new Set();
   function compActual() {
     const k = claves; if (!k || !k.thr) return null;
-    const raw = { thr: leer(k.thr), amt: leer(k.amt), gain: leer(k.gain), red: leer(k.red), limThr: leer(k.limThr), limRed: leer(k.limRed) };
+    const raw = { thr: leer(k.thr), rat: leer(k.rat), atk: leer(k.atk), rel: leer(k.rel), gain: leer(k.gain), red: leer(k.red), limThr: leer(k.limThr), limRed: leer(k.limRed) };
     if (raw.red != null) { redVista.add(Math.round(raw.red * 1000)); if (redVista.size > 50) redVista = new Set([...redVista].slice(-50)); }
-    return { on: !!leer(k.on), thr: U().compThr(raw.thr), amt: raw.amt == null ? null : raw.amt * 100, mk: U().compGain(raw.gain), lim: !!leer(k.lim), raw, redVivo: redVista.size > 2 };
+    return { on: !!leer(k.on), thr: U().compThr(raw.thr), r: raw.rat == null ? null : U().compRat(raw.rat), atk: raw.atk == null ? null : U().compAtk.ms(raw.atk), rel: raw.rel == null ? null : U().compRel.ms(raw.rel), mk: U().compGain(raw.gain), lim: !!leer(k.lim), raw, redVivo: redVista.size > 2 };
   }
 
   // Pico del Main (percentil 95 de los últimos 10 s), llevado a la entrada del compresor:
@@ -61,7 +61,7 @@
     const m = window.F26.main(), pk = picoMain(); if (pk == null) return null;
     const fd = U().faderToDb(m.volume); if (!isFinite(fd)) return null;
     let y = pk - fd; if (!cmp || !cmp.on) return y;
-    y -= cmp.mk; const r = PRE.find(x => x.id === sel).r; return y <= cmp.thr ? y : cmp.thr + (y - cmp.thr) * r;
+    y -= cmp.mk; const r = cmp.r || PRE.find(x => x.id === sel).r; return y <= cmp.thr ? y : cmp.thr + (y - cmp.thr) * r;
   }
   const grDe = (inp, thr, r) => inp != null && inp > thr ? (inp - thr) * (1 - 1 / r) : 0;
 
@@ -74,8 +74,8 @@
     if (!claves || !claves.thr) { C().activo() ? avisoClaves() : C().grupo([], ''); return false; }
     const cmp = compActual(), inp = entradaComp(cmp);
     const thr = inp != null ? Math.max(-56, Math.min(0, Math.round(inp - p.obj / (1 - 1 / p.r)))) : -20;
-    const k = claves, cambios = [[k.thr, U().inv2.thr(thr)], [k.amt, p.amt / 100], [k.gain, U().inv2.gain(p.mk)], [k.on, 1], [k.lim, 1]];
-    const desc = `Main: ${p.n} · umbral ${thr} dB · compresión ${p.amt}% · +${p.mk} dB · limitador ON`;
+    const k = claves, cambios = [[k.model, 0], [k.thr, U().inv2.thr(thr)], [k.rat, U().inv2.ratio(p.r)], [k.atk, U().compAtk.v(p.atk)], [k.rel, U().compRel.v(p.rel)], [k.gain, U().inv2.gain(p.mk)], [k.knee, 1], [k.on, 1], [k.lim, 1]];
+    const desc = `Main: ${p.n} · umbral ${thr} dB · ${p.r}:1 · attack ${p.atk} ms · release ${p.rel} ms · +${p.mk} dB · limitador ON`;
     if (!C().grupo(cambios.filter(c => c[0]), desc)) return false;
     bit(desc + (inp == null ? ' <span style="color:var(--dim)">— sin medir el pico todavía: umbral de arranque −20 dB</span>' : ` <span style="color:var(--dim)">— pico a la entrada ≈${inp.toFixed(1)} dB</span>`), motivo ? 'auto' : 'info');
     return true;
@@ -97,7 +97,7 @@
   function mover(campo, paso) {
     const cmp = compActual(); if (!cmp) return avisoClaves();
     if (campo === 'thr') { const n = Math.max(-56, Math.min(0, cmp.thr + paso)); C().cambiar(claves.thr, U().inv2.thr(n), `Main umbral ${n.toFixed(0)} dB`); }
-    if (campo === 'amt' && claves.amt) { const n = Math.max(0, Math.min(100, Math.round((cmp.amt || 0) + paso))); C().cambiar(claves.amt, n / 100, `Main compresión ${n}%`); }
+    if (campo === 'rat' && claves.rat) { const n = Math.max(1, Math.min(10, Math.round(((cmp.r || 2) + paso) * 2) / 2)); C().cambiar(claves.rat, U().inv2.ratio(n), `Main ratio ${n}:1`); }
     if (campo === 'on') C().cambiar(claves.on, cmp.on ? 0 : 1, `Main compresor ${cmp.on ? 'OFF' : 'ON'}`);
     if (campo === 'lim' && claves.lim) C().cambiar(claves.lim, cmp.lim ? 0 : 1, `Main limitador ${cmp.lim ? 'OFF' : 'ON'}`);
     pintar();
@@ -106,11 +106,10 @@
   // ---- Automático: mantiene la reducción del preset moviendo el umbral de a 3 dB ----
   function automatico() {
     if (!auto || !C().activo() || !claves || !claves.thr) return;
-    return; // en pausa hasta calibrar la escala del compresor del Main (una perilla)
     if (Date.now() - ultimoAuto < 30000) return;
     const cmp = compActual(), p = PRE.find(x => x.id === sel), inp = entradaComp(cmp);
     if (!cmp || !cmp.on || inp == null || inp < -45) return;   // la banda no está sonando
-    const gr = grDe(inp, cmp.thr, cmp.r);
+    const gr = grDe(inp, cmp.thr, cmp.r || p.r);
     let paso = 0; if (gr < p.obj - 1.5) paso = -3; else if (gr > p.obj + 2.5) paso = 3;
     if (!paso) return;
     const n = Math.max(-56, Math.min(0, cmp.thr + paso)); if (n === cmp.thr) return;
@@ -124,22 +123,22 @@
   function pintar() {
     const cmp = compActual(), p = PRE.find(x => x.id === sel), inp = entradaComp(cmp), pk = picoMain();
     $('mnPres').innerHTML = PRE.map(x => `<button class="${x.id === sel ? '' : 'sec'}" data-id="${x.id}" style="width:auto;margin:0">${x.n}</button>`).join('');
-    $('mnTxt').innerHTML = `<b>${p.n}</b>: ${p.txt} Compresión ${p.amt}% · comprime ≈${p.obj} dB · compensación +${p.mk} dB · limitador ON.`;
+    $('mnTxt').innerHTML = `<b>${p.n}</b>: ${p.txt} ${p.r}:1 · attack ${p.atk} ms · release ${p.rel} ms · comprime ≈${p.obj} dB · compensación +${p.mk} dB · limitador ON.`;
     if (!cmp) { $('mnKv').innerHTML = `<div style="grid-column:1/-1"><b>—</b><span>${claves ? 'Compresor del Main no encontrado' : 'Conecta la consola'}</span></div>`; $('mnEst').textContent = claves ? 'sin compresor' : 'desconectado'; $('mnRaw').textContent = ''; return; }
     $('mnEst').textContent = cmp.on ? (cmp.lim ? 'comp + limitador' : 'compresor ON') : 'compresor OFF';
     const f2 = v => v == null ? '—' : v.toFixed(3);
-    $('mnKv').innerHTML = `<div><b>≈${cmp.thr.toFixed(1)} dB</b><span>Umbral</span></div><div><b>${cmp.amt == null ? '—' : Math.round(cmp.amt) + '%'}</b><span>Compresión</span></div>
+    $('mnKv').innerHTML = `<div><b>≈${cmp.thr.toFixed(1)} dB</b><span>Umbral</span></div><div><b>${cmp.r == null ? '—' : cmp.r.toFixed(1) + ':1'}</b><span>Ratio</span></div><div><b>${cmp.atk == null ? '—' : cmp.atk.toFixed(1) + ' / ' + Math.round(cmp.rel) + ' ms'}</b><span>Attack / release</span></div>
       <div><b>≈+${cmp.mk.toFixed(1)} dB</b><span>Compensación</span></div><div class="${cmp.lim ? '' : 'off'}"><b>${cmp.lim ? 'ON' : 'OFF'}</b><span>Limitador</span></div>
       <div><b>${f2(cmp.raw.red)}</b><span>Reducción (consola)${cmp.redVivo ? ' · en vivo' : ''}</span></div><div><b>${pk != null ? pk.toFixed(1) : '—'}</b><span>Pico Main dBFS</span></div>`;
-    $('mnRaw').textContent = `Valores crudos de la consola · umbral ${f2(cmp.raw.thr)} · compresión ${f2(cmp.raw.amt)} · ganancia ${f2(cmp.raw.gain)} · reducción ${f2(cmp.raw.red)} · limitador umbral ${f2(cmp.raw.limThr)} · limitador reducción ${f2(cmp.raw.limRed)}`;
-    $('mnAviso').innerHTML = '<div class="zona bajo"><b>Falta calibrar</b><div>El Main de tu 16R tiene compresor de una perilla (umbral, compresión y ganancia). Las escalas en dB son aproximadas: compara con UC Surface y mándame una captura del Main en UC Surface junto a esta pantalla.</div></div>';
+    $('mnRaw').textContent = `Valores crudos de la consola · umbral ${f2(cmp.raw.thr)} · ratio ${f2(cmp.raw.rat)} · attack ${f2(cmp.raw.atk)} · release ${f2(cmp.raw.rel)} · ganancia ${f2(cmp.raw.gain)} · reducción ${f2(cmp.raw.red)} · limitador umbral ${f2(cmp.raw.limThr)} · limitador reducción ${f2(cmp.raw.limRed)}`;
+    $('mnAviso').innerHTML = '<div class="hint">Compresor estándar del Main (umbral, ratio, attack, release, ganancia), con las mismas escalas ya calibradas en los canales. El umbral del limitador todavía no está calibrado: la app solo lo enciende.</div>';
   }
 
   function init() {
     $('mnPres').onclick = e => { const b = e.target.closest('button'); if (!b) return; sel = b.dataset.id; try { localStorage.setItem('f26_mainPre', sel); } catch (x) {} pintar(); };
     $('mnAplicar').onclick = () => { aplicar(PRE.find(x => x.id === sel)); pintar(); };
     $('mnThrM').onclick = () => mover('thr', -3); $('mnThrP').onclick = () => mover('thr', 3);
-    $('mnRatM').onclick = () => mover('amt', -10); $('mnRatP').onclick = () => mover('amt', 10);
+    $('mnRatM').onclick = () => mover('rat', -0.5); $('mnRatP').onclick = () => mover('rat', 0.5);
     $('mnClaves').onclick = () => { const t = reporte(); window.NativeNet && NativeNet.share ? NativeNet.share('Claves del Main F-26', t) : (navigator.clipboard && navigator.clipboard.writeText(t)); };
     $('mnOn').onclick = () => mover('on'); $('mnLim').onclick = () => mover('lim');
     $('mnAuto').onchange = e => { auto = e.target.checked; bit(auto ? 'Automático del Main activado: mueve el umbral de a 3 dB, como máximo cada 30 s' : 'Automático del Main apagado', 'info'); };
