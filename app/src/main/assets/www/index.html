@@ -253,6 +253,14 @@
     <div class="hint">Todo entra como <b>un solo cambio</b>: un toque de <b>Deshacer</b> lo quita completo y sirve de A/B. No mueve faders, ganancia ni gates. Si el Piloto está encendido, sigue trabajando encima de estos ajustes.</div>
   </div>
   <div class="card"><b>Perfiles</b><div id="haPerfiles" class="hint" style="font-size:13px;line-height:1.45"></div></div>
+  <div class="card"><b>Aprender plugin</b>
+    <div class="hint" style="margin-top:4px">Carga el plugin en UC Surface, elige el canal y toca <b>Empezar</b>. Luego mueve cada perilla del plugin: la app muestra la clave que cambió. Escribe lo que marca UC Surface y toca <b>Guardar</b>. Con 2 puntos por perilla (los extremos o dos posiciones conocidas) queda la escala.</div>
+    <div style="display:flex;gap:6px;margin-top:8px"><select id="apCanal" style="flex:1;margin:0"></select><button id="apStart" style="width:auto;margin:0">Empezar a aprender</button></div>
+    <div id="apEst" class="hint">—</div>
+    <div id="apLista" style="font-size:13px"></div>
+    <div style="margin-top:8px"><b style="font-size:13px">Librería aprendida</b><div id="apLib" class="hint" style="font-size:12px"></div></div>
+    <div style="display:flex;gap:6px"><button class="sec" id="apEnviar">Enviar librería</button><button class="sec" id="apBorrar" style="width:auto">Borrar</button></div>
+  </div>
   <div class="card"><b>Bitácora Harrison</b><div id="haLog" style="font-size:12px;margin-top:6px;max-height:260px;overflow:auto"></div></div>
 </section>
 <section id="panelBalance" hidden style="padding:12px">
@@ -357,6 +365,7 @@ if (window.NativeNet){
 <script src="piloto.js"></script>
 <script src="main.js"></script>
 <script src="harrison.js"></script>
+<script src="aprender.js"></script>
 <script>
 (function(){ const f=window.__f26onTcp; let rx=0, nrx=0;
   window.__f26onTcp=(id,ev,p)=>{ if(ev==='data'){ rx+=Math.round(p.length*3/4); nrx++; if(nrx<=40) dlog(`TCP #${id} recibí ${Math.round(p.length*3/4)} bytes (total ${rx})`); } else dlog(`TCP #${id} ${ev}${p?': '+p:''}`); return f(id,ev,p); };
@@ -874,7 +883,7 @@ window.F26 = { canales: () => state.channels.map(c => ({ ...c, hz: eqHz, db: eqD
 function tab(n){ if (n !== 'c'){ $('sheet').hidden = true; abiertoCh = null; }
   [['c','tabConsola','panelConsola'],['e','tabEscuchar','panelEscuchar'],['f','tabFase','panelFase'],['b','tabBalance','panelBalance'],['p','tabPiloto','panelPiloto'],['m','tabMain','panelMain'],['h','tabHarrison','panelHarrison']].forEach(([k,t,p]) => { $(t).classList.toggle('on', n===k); $(p).hidden = n!==k; }); }
 $('tabConsola').onclick = () => tab('c'); $('tabEscuchar').onclick = () => tab('e'); $('tabFase').onclick = () => tab('f'); $('tabBalance').onclick = () => tab('b'); $('tabPiloto').onclick = () => tab('p'); $('tabMain').onclick = () => tab('m'); $('tabHarrison').onclick = () => tab('h');
-F26Escuchar.init(); F26Fase.init(); F26Balance.init(); F26Piloto.init(); F26Clima.init(); F26Main.init(); F26Harrison.init();
+F26Escuchar.init(); F26Fase.init(); F26Balance.init(); F26Piloto.init(); F26Clima.init(); F26Main.init(); F26Harrison.init(); F26Aprender.init();
 
 // ---------- Resumen periódico en el diagnóstico ----------
 setInterval(() => {
