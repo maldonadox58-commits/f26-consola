@@ -41,7 +41,7 @@
     if (!del.length) return null;
     const f = re => del.find(k => re.test(k)) || null;
     return { todas: del,
-      on: f(/\/comp\/on$/), thr: f(/\/comp\/threshold$/), rat: f(/\/comp\/ratio$/), atk: f(/\/comp\/attack$/), rel: f(/\/comp\/release$/), knee: f(/\/comp\/softknee$/), model: f(/\/opt\/compmodel$/), gain: f(/\/comp\/gain$/), red: f(/\/comp\/reduction$/),
+      on: f(/\/comp\/on$/), thr: f(/\/comp\/threshold$/), rat: f(/\/comp\/ratio$/), atk: f(/\/comp\/attack$/), rel: f(/\/comp\/release$/), knee: f(/\/comp\/softknee$/), autom: f(/\/comp\/automode$/), model: f(/\/opt\/compmodel$/), gain: f(/\/comp\/gain$/), red: f(/\/comp\/reduction$/),
       lim: f(/\/limit\/limiteron$/), limThr: f(/\/limit\/threshold$/), limRed: f(/\/limit\/reduction$/) };
   }
   const leer = k => k ? C().leer(k) : null;
@@ -75,7 +75,7 @@
     if (!claves || !claves.thr) { C().activo() ? avisoClaves() : C().grupo([], ''); return false; }
     const cmp = compActual(), inp = entradaComp(cmp);
     const thr = inp != null ? Math.max(-56, Math.min(0, Math.round(inp - p.obj / (1 - 1 / p.r)))) : -20;
-    const k = claves, cambios = [[k.model, 0], [k.thr, U().inv2.thr(thr)], [k.rat, U().inv2.ratio(p.r)], [k.atk, U().compAtk.v(p.atk)], [k.rel, U().compRel.v(p.rel)], [k.gain, U().inv2.gain(p.mk)], [k.knee, 1], [k.on, 1], [k.lim, 1]];
+    const k = claves, cambios = [[k.model, 0], [k.thr, U().inv2.thr(thr)], [k.rat, U().inv2.ratio(p.r)], [k.atk, U().compAtk.v(p.atk)], [k.rel, U().compRel.v(p.rel)], [k.gain, U().inv2.gain(p.mk)], [k.knee, 1], [k.autom, 0], [k.on, 1], [k.lim, 1]];   // automode OFF: si no, la consola ignora attack y release
     const desc = `Main: ${p.n} · umbral ${thr} dB · ${p.r}:1 · attack ${p.atk} ms · release ${p.rel} ms · +${p.mk} dB · limitador ON`;
     if (!C().grupo(cambios.filter(c => c[0]), desc)) return false;
     bit(desc + (inp == null ? ' <span style="color:var(--dim)">— sin medir el pico todavía: umbral de arranque −20 dB</span>' : ` <span style="color:var(--dim)">— pico a la entrada ≈${inp.toFixed(1)} dB</span>`), motivo ? 'auto' : 'info');

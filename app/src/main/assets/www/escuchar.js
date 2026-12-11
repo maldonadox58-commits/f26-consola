@@ -340,32 +340,43 @@
     $('esDiag').innerHTML = avisoNivel + html + `<div class="hint">Basado en ${Math.round(longCount * 2048 / sr)} s de audio. Comparado contra: ${objetivo === 'rosa' ? 'ruido rosa (plano)' : objetivo === 'ref' && refCurva ? 'referencia «' + refCurva.nombre + '»' : 'curva típica en vivo (−1.5 dB/oct)'}. Las sugerencias usan los nombres, medidores y EQ actuales de la consola.</div>`;
   }
 
-  // ---------- EQ paramétrico del Main (4 bandas): tono de la mezcla con la banda tocando ----------
-  // Escala asumida igual a la de los canales (±15 dB, 36 Hz…18 kHz) hasta confirmarla con UC Surface.
+  // ---------- EQ paramétrico del Main (6 bandas: eqgainN/eqfreqN/eqqN/eqbandonN, confirmado con el volcado) ----------
+  // Cada zona usa la banda del Main cuya frecuencia actual cae más cerca del centro de la zona.
+  // Escala asumida igual a la de los canales (±15 dB, 36 Hz…18 kHz).
   const EQM = [
-    { k: 'low', n: 'Grave', lo: 40, hi: 125, f: null },
-    { k: 'lowmid', n: 'Medio-grave', lo: 160, hi: 630, f: 'lowmidfreq' },
-    { k: 'himid', n: 'Medio-agudo', lo: 1000, hi: 5000, f: 'himidfreq' },
-    { k: 'hi', n: 'Agudo', lo: 8000, hi: 16000, f: null },
+    { k: 'low', n: 'Grave', lo: 40, hi: 125, mover: false },
+    { k: 'lowmid', n: 'Medio-grave', lo: 160, hi: 630, mover: true },
+    { k: 'himid', n: 'Medio-agudo', lo: 1000, hi: 5000, mover: true },
+    { k: 'hi', n: 'Agudo', lo: 8000, hi: 16000, mover: false },
   ];
   const eqInvDb = db => Math.max(0, Math.min(1, db / 30 + 0.5)), eqInvHz = hz => Math.max(0, Math.min(1, Math.log(hz / 36) / Math.log(500)));
   let eqMainPend = null;
+  function bandasMain() {
+    const M = 'main/ch1/eq/', U = window.F26Util, out = [];
+    for (let i = 1; i <= 6; i++) { const f = F26Control.leer(M + 'eqfreq' + i), g = F26Control.leer(M + 'eqgain' + i); if (f != null && g != null) out.push({ i, hz: U.eqHz(f), db: U.eqDb(g) }); }
+    return out;
+  }
+  function bandaZona(bs, z, usadas) {
+    const c = Math.sqrt(z.lo * z.hi); let mejor = null;
+    for (const b of bs) { if (usadas.has(b.i)) continue; const d = Math.abs(Math.log2(b.hz / c)); if (!mejor || d < mejor.d) mejor = { b, d }; }
+    return mejor && mejor.d < 2 ? mejor.b : null;
+  }
   function eqMainBloque(dev, idx) {
     if (!window.F26Control || !F26Control.leer) return '';
-    const U = window.F26Util, M = 'main/ch1/eq/';
-    if (F26Control.leer(M + 'lowgain') == null) return '';
-    const cambios = [], txt = [];
+    const M = 'main/ch1/eq/', BM = bandasMain(); if (!BM.length) return '';
+    const cambios = [], txt = [], usadas = new Set();
     for (const z of EQM) {
       const bs = idx.filter(b => ISO[b] >= z.lo && ISO[b] <= z.hi); if (!bs.length) continue;
+      const banda = bandaZona(BM, z, usadas); if (!banda) continue; usadas.add(banda.i);
       const d = bs.reduce((s, b) => s + dev(b), 0) / bs.length; if (Math.abs(d) < 3) continue;
-      const actual = U.eqDb(F26Control.leer(M + z.k + 'gain'));
+      const actual = banda.db;
       let paso = d > 0 ? -3 : 3;
       if (paso > 0 && (d > -4 || actual >= 3)) continue;           // subir solo si falta claramente, y nunca más de +3
       const nuevo = Math.max(-9, Math.min(3, actual + paso)); if (nuevo === actual) continue;
-      cambios.push([M + z.k + 'gain', eqInvDb(nuevo)]);
+      cambios.push([M + 'eqgain' + banda.i, eqInvDb(nuevo)], [M + 'eqbandon' + banda.i, 1]);
       let fTxt = '';
-      if (z.f) { const peor = bs.reduce((a, b) => (d > 0 ? dev(b) > dev(a) : dev(b) < dev(a)) ? b : a); cambios.push([M + z.f, eqInvHz(ISO[peor])]); fTxt = ' en ' + fmtF(ISO[peor]); }
-      txt.push(`${z.n}${fTxt}: ${actual.toFixed(1)} → ${nuevo.toFixed(1)} dB <span style="color:var(--dim)">(${d > 0 ? 'sobra' : 'falta'} ${Math.abs(d).toFixed(1)} dB)</span>`);
+      if (z.mover) { const peor = bs.reduce((a, b) => (d > 0 ? dev(b) > dev(a) : dev(b) < dev(a)) ? b : a); cambios.push([M + 'eqfreq' + banda.i, eqInvHz(ISO[peor])]); fTxt = ' en ' + fmtF(ISO[peor]); }
+      txt.push(`${z.n} (banda ${banda.i})${fTxt}: ${actual.toFixed(1)} → ${nuevo.toFixed(1)} dB <span style="color:var(--dim)">(${d > 0 ? 'sobra' : 'falta'} ${Math.abs(d).toFixed(1)} dB)</span>`);
     }
     if (!cambios.length) return '<div class="zona ok"><b>EQ paramétrico del Main</b><div>No hace falta tocarlo: las 4 zonas están dentro de ±3 dB.</div></div>';
     cambios.push([M + 'eqallon', 1]); eqMainPend = { cambios, desc: 'EQ del Main: ' + txt.map(t => t.replace(/<[^>]+>/g, '')).join(' · ') };

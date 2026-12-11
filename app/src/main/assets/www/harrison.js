@@ -62,8 +62,10 @@
         const fd = U().faderToDb(c.volume), entrada = pk - (isFinite(fd) ? fd : 0);
         const thr = Math.max(-56, Math.min(0, Math.round(entrada - p.comp.gr / (1 - 1 / p.comp.r))));
         const mk = Math.round(p.comp.gr / 2 * 2) / 2;
+        out.push([`${b}/opt/compmodel`, 0]);   // compresor estándar (el Tube/FET no tiene ratio ni attack)
         out.push([`${b}/comp/threshold`, U().inv2.thr(thr)], [`${b}/comp/ratio`, U().inv2.ratio(p.comp.r)], [`${b}/comp/attack`, U().compAtk.v(p.comp.atk)],
-          [`${b}/comp/release`, U().compRel.v(p.comp.rel)], [`${b}/comp/gain`, U().inv2.gain(mk)], [`${b}/comp/softknee`, 1], [`${b}/comp/on`, 1]);
+          [`${b}/comp/release`, U().compRel.v(p.comp.rel)], [`${b}/comp/gain`, U().inv2.gain(mk)], [`${b}/comp/on`, 1]);
+        out.push([`${b}/comp/softknee`, 1], [`${b}/comp/automode`, 0]);   // manual: si no, ignora attack y release
         nota = ` · comp ${p.comp.r}:1 umbral ${thr} dB`;
       } else nota = ' · comp sin tocar (no ha sonado todavía)';
     }
