@@ -398,7 +398,7 @@ const ATK = [0.2, 150, Math.log((20 - 0.2) / 149.8) / Math.log(0.5)], REL = [2.5
 const curvaMs = ([a, b, p]) => ({ ms: v => a + (b - a) * Math.pow(Math.max(0, Math.min(1, v)), p), v: ms => Math.pow(Math.max(0, Math.min(1, (ms - a) / (b - a))), 1 / p) });
 const compAtk = curvaMs(ATK), compRel = curvaMs(REL);
 const gainDb = v => v * 60;                                   // preamp 0…+60 dB, lineal
-const hpfHz  = v => v <= 0.001 ? 0 : 36 * Math.pow(1000/36, v); // HPF 36 Hz…1 kHz, log (0 = apagado)
+const hpfHz  = v => v <= 0.001 ? 0 : 24 * Math.pow(1000/24, v); // HPF 24 Hz…1 kHz, log (0 = apagado) — confirmado: 0.307 = 76 Hz en UC Surface
 const eqHz   = v => 36 * Math.pow(500, v);                     // EQ 36 Hz…18 kHz, log
 const eqDb   = v => (v - 0.5) * 30;                             // EQ ±15 dB
 const eqQ    = v => 0.1 * Math.pow(36, v);
@@ -594,7 +594,7 @@ function meterLoop(){
 let control = false; const pila = [];
 const inv = {
   gain: db => Math.max(0, Math.min(1, db / 60)),
-  hpf: hz => hz <= 0 ? 0 : Math.max(0, Math.min(1, Math.log(hz / 36) / Math.log(1000 / 36))),
+  hpf: hz => hz <= 0 ? 0 : Math.max(0, Math.min(1, Math.log(hz / 24) / Math.log(1000 / 24))),
   eqHz: hz => Math.max(0, Math.min(1, Math.log(hz / 36) / Math.log(500))),
   eqDb: db => Math.max(0, Math.min(1, db / 30 + 0.5)),
 };
@@ -708,7 +708,7 @@ function ajFader(n, d){ const c = state.channels[n-1]; const db = faderToDb(c.vo
   F26Control.cambiar(`line/ch${n}/volume`, (nuevo <= -84 ? 0 : curve(nuevo)) / 100, `CH ${n} fader ${fmtDb(nuevo)} dB`); }
 function ajGain(n, d){ const c = state.channels[n-1]; if (c.gain == null) return; const nuevo = Math.max(0, Math.min(60, gainDb(c.gain) + d));
   F26Control.cambiar(`line/ch${n}/preampgain`, inv.gain(nuevo), `CH ${n} ganancia ${sgn(nuevo)} dB`); }
-function ajHpf(n, k){ const c = state.channels[n-1]; const hz = c.hpf > 0.001 ? hpfHz(c.hpf) : 36; let nuevo = hz * k; if (nuevo < 36) nuevo = 0; nuevo = Math.min(1000, nuevo);
+function ajHpf(n, k){ const c = state.channels[n-1]; const hz = c.hpf > 0.001 ? hpfHz(c.hpf) : 24; let nuevo = hz * k; if (nuevo < 24) nuevo = 0; nuevo = Math.min(1000, nuevo);
   F26Control.cambiar(`line/ch${n}/filter/hpf`, inv.hpf(nuevo), `CH ${n} HPF ${nuevo ? fmtHz(nuevo) : 'apagado'}`); }
 function ajBanda(n, i, d){ const c = state.channels[n-1], bd = c.bands[i-1]; const nuevo = Math.max(-15, Math.min(15, eqDb(bd.g) + d));
   const cambios = [[`line/ch${n}/eq/eqgain${i}`, inv.eqDb(nuevo)]];
@@ -721,7 +721,7 @@ function cortarEn(n, hz, db){ const c = state.channels[n-1]; const i = hz < 1000
   return F26Control.grupo(cambios, `CH ${n} ${c.name}: ${i===2?'L-Mid':'H-Mid'} ${fmtHz(hz)} ${sgn(actual+db)} dB`); }
 window.F26Control.cortarEn = cortarEn;
 window.F26Control.fader = (n, d) => ajFader(n, d);
-window.F26Util = { gateThr: v => -84 * (1 - v), gateInv: db => Math.max(0, Math.min(1, 1 + db / 84)), compAtk, compRel, faderToDb, curve, compThr: v => compThr(v), compRat: v => compRat(v), compGain: v => compGain(v), inv2, eqHz, eqDb, picoCanal: c => picoCanal(c), fmtHz };
+window.F26Util = { gateThr: v => -84 * (1 - v), gateInv: db => Math.max(0, Math.min(1, 1 + db / 84)), compAtk, compRel, faderToDb, curve, compThr: v => compThr(v), compRat: v => compRat(v), compGain: v => compGain(v), inv2, eqHz, eqDb, hpfHz, picoCanal: c => picoCanal(c), fmtHz };
 
 // ---------- GEQ (31 bandas, ±12 dB) · Main = GEQ 7+8 · mezclas 1–6 = GEQ 1–6 ----------
 const geqDb = v => (v - 0.5) * 24, geqInv = db => Math.max(0, Math.min(1, db / 24 + 0.5));

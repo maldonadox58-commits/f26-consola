@@ -136,9 +136,9 @@
     for (const c of Cs) {
       if (c.mute || !(c.meter > -50) || !permitido(c) || !libre(c.n) || c.hpf == null) continue;
       const t = HPF.find(([re]) => re.test(c.name)); if (!t || !t[1]) continue;
-      const hz = U().hpfHz ? U().hpfHz(c.hpf) : (c.hpf <= 0.001 ? 0 : 36 * Math.pow(1000 / 36, c.hpf));
+      const hz = U().hpfHz ? U().hpfHz(c.hpf) : (c.hpf <= 0.001 ? 0 : 24 * Math.pow(1000 / 24, c.hpf));
       if (hz >= t[1] * 0.8 || !frio(c.n, 'hpf', 20000)) continue;
-      return hacer(c.n, [[`line/ch${c.n}/filter/hpf`, Math.log(t[1] / 36) / Math.log(1000 / 36)]],
+      return hacer(c.n, [[`line/ch${c.n}/filter/hpf`, C().inv.hpf(t[1])]],
         `CH ${c.n} ${c.name}: HPF ${hz ? Math.round(hz) + ' Hz' : 'apagado'} → ${t[1]} Hz`, 'quita retumbe y ruido de escenario que ese instrumento no necesita');
     }
     return false;
