@@ -38,7 +38,7 @@
   let excl = new Set(); try { excl = new Set(JSON.parse(localStorage.getItem('f26_harExcl') || '[]')); } catch (e) {}
   const guardar = () => { try { localStorage.setItem('f26_harInt', intensidad); localStorage.setItem('f26_harComp', conComp ? '1' : '0'); localStorage.setItem('f26_harExcl', JSON.stringify([...excl])); } catch (e) {} };
 
-  const invQ = q => Math.max(0, Math.min(1, Math.log(q / 0.1) / Math.log(36)));   // eqQ = 0.1·36^v
+  const invQ = q => U().eqQInv(q);   // Q calibrado con UC Surface
   const hora = () => new Date().toLocaleTimeString('es-DO', { hour: 'numeric', minute: '2-digit', hour12: true });
   let log = [];
   function bit(t) { log.unshift({ h: hora(), t }); log = log.slice(0, 40); $('haLog').innerHTML = log.map(l => `<div style="padding:4px 0;border-bottom:1px solid var(--line)"><span style="color:var(--dim)">${l.h}</span> ${l.t}</div>`).join(''); }

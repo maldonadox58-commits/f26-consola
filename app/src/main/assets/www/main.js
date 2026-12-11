@@ -106,7 +106,7 @@
     }
     else if (p.eq && eqPlug) eqTxt = ` · EQ: tienes cargado el ${eqPlug} en el Main, no lo toqué (falta calibrarlo)`;
     else if (p.eq) {   // EQ de tono en el Main (mismas escalas que los canales)
-      const E = 'main/ch1/eq/', invQ = q => Math.max(0, Math.min(1, Math.log(q / 0.1) / Math.log(36)));
+      const E = 'main/ch1/eq/', invQ = q => U().eqQInv(q);
       p.eq.forEach(([i, hz, db, q]) => cambios.push([E + 'eqfreq' + i, C().inv.eqHz(hz)], [E + 'eqgain' + i, C().inv.eqDb(db)], [E + 'eqq' + i, invQ(q)], [E + 'eqbandon' + i, 1]));
       cambios.push([E + 'eqallon', 1]);
       eqTxt = ' · EQ ' + p.eq.map(([i, hz, db]) => `${U().fmtHz(hz)} ${db > 0 ? '+' : '−'}${Math.abs(db)}`).join(', ');

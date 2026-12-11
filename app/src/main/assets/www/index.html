@@ -401,7 +401,8 @@ const gainDb = v => v * 60;                                   // preamp 0…+60 
 const hpfHz  = v => v <= 0.001 ? 0 : 24 * Math.pow(1000/24, v); // HPF 24 Hz…1 kHz, log (0 = apagado) — confirmado: 0.307 = 76 Hz en UC Surface
 const eqHz   = v => 36 * Math.pow(500, v);                     // EQ 36 Hz…18 kHz, log
 const eqDb   = v => (v - 0.5) * 30;                             // EQ ±15 dB
-const eqQ    = v => 0.1 * Math.pow(36, v);
+const eqQ    = v => 0.6 * Math.exp(7 * (v - 0.5));               // Q calibrado con UC Surface: 0.500 = 0.60, 0.543 = 0.81, 0.580 = 1.05
+const eqQInv = q => Math.max(0, Math.min(1, 0.5 + Math.log(q / 0.6) / 7));
 const compThr  = v => -56 * (1 - v);              // umbral −56…0 dB (1.0 = 0 dB, confirmado)
 const compRat  = v => 1 / (1 - 0.95 * v);         // 0.526 = 2:1 (confirmado), 0.79 = 4:1
 const compGain = v => v * 28;                     // ganancia 0…+28 dB (0.46 = 12.88 dB, confirmado)
@@ -721,7 +722,7 @@ function cortarEn(n, hz, db){ const c = state.channels[n-1]; const i = hz < 1000
   return F26Control.grupo(cambios, `CH ${n} ${c.name}: ${i===2?'L-Mid':'H-Mid'} ${fmtHz(hz)} ${sgn(actual+db)} dB`); }
 window.F26Control.cortarEn = cortarEn;
 window.F26Control.fader = (n, d) => ajFader(n, d);
-window.F26Util = { gateThr: v => -84 * (1 - v), gateInv: db => Math.max(0, Math.min(1, 1 + db / 84)), compAtk, compRel, faderToDb, curve, compThr: v => compThr(v), compRat: v => compRat(v), compGain: v => compGain(v), inv2, eqHz, eqDb, hpfHz, picoCanal: c => picoCanal(c), fmtHz };
+window.F26Util = { gateThr: v => -84 * (1 - v), gateInv: db => Math.max(0, Math.min(1, 1 + db / 84)), compAtk, compRel, faderToDb, curve, compThr: v => compThr(v), compRat: v => compRat(v), compGain: v => compGain(v), inv2, eqHz, eqDb, eqQ, eqQInv, hpfHz, picoCanal: c => picoCanal(c), fmtHz };
 
 // ---------- GEQ (31 bandas, ±12 dB) · Main = GEQ 7+8 · mezclas 1–6 = GEQ 1–6 ----------
 const geqDb = v => (v - 0.5) * 24, geqInv = db => Math.max(0, Math.min(1, db / 24 + 0.5));
