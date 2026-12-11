@@ -14,6 +14,7 @@
     { id: 'voz', n: 'Voz al frente', r: 3, atk: 15, rel: 120, obj: 4, mk: 2, txt: 'Más control para que la voz no se pierda cuando sube la orquesta.' },
     { id: 'bus', n: 'Bus de mezcla', r: 2, atk: 30, rel: 200, obj: 2, mk: 1, txt: 'Compresión suave de pegamento.' },
     { id: 'mas', n: 'Mastering suave', r: 1.5, atk: 30, rel: 250, obj: 1.5, mk: 0.5, txt: 'Casi transparente: solo redondea los picos.' },
+    { id: 'har', n: 'Bus Harrison', r: 2, atk: 30, rel: 150, obj: 2, mk: 1, txt: 'Estilo bus de consola Harrison: 2:1 lento con soft knee, solo pega y redondea.' },
     { id: 'fue', n: 'Evento grande', r: 4, atk: 10, rel: 100, obj: 5, mk: 2.5, txt: 'Controla fuerte para proteger el sistema con mucho volumen.' },
   ];
   let sel = 'orq'; try { sel = localStorage.getItem('f26_mainPre') || 'orq'; } catch (e) {}
@@ -149,5 +150,6 @@
     setInterval(() => { if (!claves || !claves.thr) claves = buscarClaves(); if (claves && !claves.thr && claves.todas.length > 20) avisoClaves(); automatico(); if (!$('panelMain').hidden) pintar(); }, 1000);
     pintar();
   }
-  window.F26Main = { init };
+  function elegir(id) { if (!PRE.some(x => x.id === id)) return; sel = id; try { localStorage.setItem('f26_mainPre', sel); } catch (x) {} document.getElementById('tabMain').click(); pintar(); bit('Preset «' + PRE.find(x => x.id === id).n + '» elegido. Tócalo en «Aplicar preset al Main» con la banda tocando.', 'info'); }
+  window.F26Main = { init, elegir };
 })();

@@ -152,7 +152,7 @@
     <span class="ctlon">🔓 CONTROL ACTIVADO</span>
     <button id="undoBtn" class="sec">Deshacer</button></div>
 </header>
-<div class="tabs"><button id="tabConsola" class="on">Consola</button><button id="tabEscuchar">Escuchar</button><button id="tabFase">Fase</button><button id="tabBalance">Balance</button><button id="tabPiloto">Piloto</button><button id="tabMain">Main</button></div>
+<div class="tabs"><button id="tabConsola" class="on">Consola</button><button id="tabEscuchar">Escuchar</button><button id="tabFase">Fase</button><button id="tabBalance">Balance</button><button id="tabPiloto">Piloto</button><button id="tabMain">Main</button><button id="tabHarrison">Harrison</button></div>
 <section id="panelEscuchar" hidden>
   <div class="card">
     <div class="row"><b style="font-size:15px">Escuchar la mezcla</b><span id="esEstado" class="pill">detenido</span></div>
@@ -237,6 +237,21 @@
     <div class="hint">Cada cambio se puede deshacer con <b>Deshacer</b>. Necesita "Control de la consola" activado. El Main de la 16R no tiene ratio, attack ni release: sus presets usan umbral, cantidad de compresión, ganancia y limitador.</div>
   </div>
   <div class="card"><b>Bitácora del Main</b><div id="mnLog" style="font-size:12px;margin-top:6px;max-height:260px;overflow:auto"></div></div>
+</section>
+<section id="panelHarrison" hidden style="padding:12px">
+  <div class="card">
+    <div class="row"><b style="font-size:15px">Modo Harrison</b><span class="pill">EQ ancho · color suave</span></div>
+    <div class="hint" style="margin-top:4px">Lleva el Fat Channel de la 16R al estilo de una consola <b>Harrison 32 Series</b>: curvas de EQ anchas y musicales (Q 0.6–1.0), HPF por instrumento y compresión suave 2:1 con soft knee. Reconoce cada canal por su <b>nombre</b>; la pista de música no se toca. Aplícalo con la banda tocando para que el compresor mida los picos.</div>
+    <div style="display:flex;align-items:center;gap:8px;margin-top:10px"><span style="font-size:13px">Intensidad</span>
+      <button class="sec" id="haMenos" style="width:auto;margin:0">−</button><b id="haInt" style="min-width:48px;text-align:center">100%</b><button class="sec" id="haMas" style="width:auto;margin:0">+</button></div>
+    <label style="display:block;margin-top:8px;font-size:13px"><input type="checkbox" id="haComp" checked> Incluir compresión suave (voces, coros, metales, bajo)</label>
+    <div id="haLista" style="margin-top:8px"></div>
+    <button id="haAplicar">Aplicar Modo Harrison</button>
+    <button class="sec" id="haMain">Bus Harrison en el Main…</button>
+    <div class="hint">Todo entra como <b>un solo cambio</b>: un toque de <b>Deshacer</b> lo quita completo y sirve de A/B. No mueve faders, ganancia ni gates. Si el Piloto está encendido, sigue trabajando encima de estos ajustes.</div>
+  </div>
+  <div class="card"><b>Perfiles</b><div id="haPerfiles" class="hint" style="font-size:13px;line-height:1.45"></div></div>
+  <div class="card"><b>Bitácora Harrison</b><div id="haLog" style="font-size:12px;margin-top:6px;max-height:260px;overflow:auto"></div></div>
 </section>
 <section id="panelBalance" hidden style="padding:12px">
   <div class="card">
@@ -339,6 +354,7 @@ if (window.NativeNet){
 <script src="clima.js"></script>
 <script src="piloto.js"></script>
 <script src="main.js"></script>
+<script src="harrison.js"></script>
 <script>
 (function(){ const f=window.__f26onTcp; let rx=0, nrx=0;
   window.__f26onTcp=(id,ev,p)=>{ if(ev==='data'){ rx+=Math.round(p.length*3/4); nrx++; if(nrx<=40) dlog(`TCP #${id} recibí ${Math.round(p.length*3/4)} bytes (total ${rx})`); } else dlog(`TCP #${id} ${ev}${p?': '+p:''}`); return f(id,ev,p); };
@@ -853,9 +869,9 @@ function compararRegs(A, B){
 // ---------- Pestañas y puente para Escuchar ----------
 window.F26 = { canales: () => state.channels.map(c => ({ ...c, hz: eqHz, db: eqDb, hpfHz: c.hpf > 0.001 ? hpfHz(c.hpf) : 0 })), main: () => state.main, cliente: () => client };
 function tab(n){ if (n !== 'c'){ $('sheet').hidden = true; abiertoCh = null; }
-  [['c','tabConsola','panelConsola'],['e','tabEscuchar','panelEscuchar'],['f','tabFase','panelFase'],['b','tabBalance','panelBalance'],['p','tabPiloto','panelPiloto'],['m','tabMain','panelMain']].forEach(([k,t,p]) => { $(t).classList.toggle('on', n===k); $(p).hidden = n!==k; }); }
-$('tabConsola').onclick = () => tab('c'); $('tabEscuchar').onclick = () => tab('e'); $('tabFase').onclick = () => tab('f'); $('tabBalance').onclick = () => tab('b'); $('tabPiloto').onclick = () => tab('p'); $('tabMain').onclick = () => tab('m');
-F26Escuchar.init(); F26Fase.init(); F26Balance.init(); F26Piloto.init(); F26Clima.init(); F26Main.init();
+  [['c','tabConsola','panelConsola'],['e','tabEscuchar','panelEscuchar'],['f','tabFase','panelFase'],['b','tabBalance','panelBalance'],['p','tabPiloto','panelPiloto'],['m','tabMain','panelMain'],['h','tabHarrison','panelHarrison']].forEach(([k,t,p]) => { $(t).classList.toggle('on', n===k); $(p).hidden = n!==k; }); }
+$('tabConsola').onclick = () => tab('c'); $('tabEscuchar').onclick = () => tab('e'); $('tabFase').onclick = () => tab('f'); $('tabBalance').onclick = () => tab('b'); $('tabPiloto').onclick = () => tab('p'); $('tabMain').onclick = () => tab('m'); $('tabHarrison').onclick = () => tab('h');
+F26Escuchar.init(); F26Fase.init(); F26Balance.init(); F26Piloto.init(); F26Clima.init(); F26Main.init(); F26Harrison.init();
 
 // ---------- Resumen periódico en el diagnóstico ----------
 setInterval(() => {

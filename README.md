@@ -22,6 +22,10 @@ El botón **Demo** muestra la app funcionando sin consola.
 
 Pestaña **Main**: aplica los presets de F-26 Dinámica (orquesta en vivo, voz al frente, bus de mezcla, mastering suave, evento grande) al compresor y al limitador del Fat Channel del Main. El umbral sale del pico real del Main; con **Automático** lo mantiene moviéndolo de a 3 dB. Todo se deshace con **Deshacer**.
 
+## Modo Harrison
+
+Pestaña **Harrison**: lleva el Fat Channel de cada canal al estilo de una consola Harrison 32 Series — EQ ancho y musical, HPF por instrumento y compresión suave 2:1 con soft knee — según el nombre del canal (voz, coros, metales, bajo, piano, güira, percusión). La pista de música no se toca. Intensidad de 25 % a 150 %. Todo entra como un solo cambio: **Deshacer** lo quita completo (A/B). En **Main** hay además el preset **Bus Harrison**.
+
 ## Registro de canales
 
 - **Guardar registro ahora** guarda nombres, faders, mutes, ganancia, 48V y HPF dentro de la app, con fecha y nota.
