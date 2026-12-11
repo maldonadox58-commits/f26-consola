@@ -14,8 +14,9 @@
     { id: 'voz', n: 'Voz al frente', r: 3, atk: 15, rel: 120, obj: 4, mk: 2, txt: 'Más control para que la voz no se pierda cuando sube la orquesta.' },
     { id: 'bus', n: 'Bus de mezcla', r: 2, atk: 30, rel: 200, obj: 2, mk: 1, txt: 'Compresión suave de pegamento.' },
     { id: 'mas', n: 'Mastering suave', r: 1.5, atk: 30, rel: 250, obj: 1.5, mk: 0.5, txt: 'Casi transparente: solo redondea los picos.' },
-    { id: 'har', n: 'Bus Harrison', r: 2, atk: 30, rel: 150, obj: 2, mk: 1, txt: 'Estilo bus de consola Harrison: 2:1 lento con soft knee, más un EQ de tono suave en el Main (calidez en 100 Hz, menos barro en 350 Hz, menos dureza en 2.5 kHz y aire en 10 kHz).',
-      eq: [[2, 100, 1, 0.7], [3, 350, -1, 0.7], [4, 2500, -1, 1.0], [5, 10000, 1.5, 0.6]] },   // [banda, Hz, dB, Q] — bandas 2–5 (campanas) del EQ de 6 bandas del Main
+    { id: 'har', n: 'Bus Harrison', r: 2, atk: 30, rel: 150, obj: 2, mk: 1, txt: 'Estilo bus de consola Harrison: 2:1 lento con soft knee, más un EQ de tono suave en el Main. Con EQ estándar: calidez en 100 Hz, menos barro en 350 Hz, menos dureza en 2.5 kHz y aire en 10 kHz. Con el Passive: truco Pultec en 60 Hz (boost 3 / atten 2) y aire en 10 kHz (boost 2, ancho 5, atten 1 en 20 kHz).',
+      eq: [[2, 100, 1, 0.7], [3, 350, -1, 0.7], [4, 2500, -1, 1.0], [5, 10000, 1.5, 0.6]],
+      pas: { bf: 60, bb: 3, ba: 2, hf: 10, hb: 2, bw: 5, as: 20, ha: 1 } },   // si el Main tiene el Passive: truco Pultec en 60 Hz + aire en 10 kHz   // [banda, Hz, dB, Q] — bandas 2–5 (campanas) del EQ de 6 bandas del Main
     { id: 'fue', n: 'Evento grande', r: 4, atk: 10, rel: 100, obj: 5, mk: 2.5, txt: 'Controla fuerte para proteger el sistema con mucho volumen.' },
   ];
   let sel = 'orq'; try { sel = localStorage.getItem('f26_mainPre') || 'orq'; } catch (e) {}
@@ -49,12 +50,18 @@
 
   // EQ del Main: estándar (eqgainN…) o plugin. El Passive (tipo Pultec) usa bboost/batten/bfreq/mboost/bbwidth/mfreq/hatten/hsfreq.
   const PASIVO = ['bfreq', 'bboost', 'batten', 'mfreq', 'mboost', 'bbwidth', 'hsfreq', 'hatten'];
+  // Escalas del Passive confirmadas con UC Surface (0.333 = 30 Hz, 0.667 = 10 kHz, 1.0 = 20 kHz, 0.15 = 1.50)
+  const PAS_NOM = 'EQ Passive (tipo Pultec)';
+  const PAS = { bf: [20, 30, 60, 100], hf: [3, 4, 5, 8, 10, 12, 16], as: [5, 10, 20] };
+  const pasTxt = () => { const E = 'main/ch1/eq/', r = k => leer(E + k); if (r('bboost') == null) return null;
+    const sel = (a, v) => a[Math.round(v * (a.length - 1))], d = v => (v * 10).toFixed(2);
+    return `Low ${sel(PAS.bf, r('bfreq'))} Hz: boost ${d(r('bboost'))} · atten ${d(r('batten'))} · High ${sel(PAS.hf, r('mfreq'))} kHz: boost ${d(r('mboost'))} · ancho ${d(r('bbwidth'))} · atten ${d(r('hatten'))} en ${sel(PAS.as, r('hsfreq'))} kHz`; };
   function eqPluginMain() {
     const E = 'main/ch1/eq/', cl = window.F26.cliente && F26.cliente();
     const z = cl && cl.zlibData && cl.zlibData.main && cl.zlibData.main.ch1 && cl.zlibData.main.ch1.eq;
-    if (z && 'bboost' in z) return 'EQ Passive (tipo Pultec)';
+    if (z && 'bboost' in z) return PAS_NOM;
     if (z && !('eqgain2' in z)) return 'EQ plugin';
-    if (!z && leer(E + 'bboost') != null) return 'EQ Passive (tipo Pultec)';
+    if (!z && leer(E + 'bboost') != null) return PAS_NOM;
     return null;
   }
 
@@ -90,7 +97,14 @@
     const k = claves, cambios = [[k.model, 0], [k.thr, U().inv2.thr(thr)], [k.rat, U().inv2.ratio(p.r)], [k.atk, U().compAtk.v(p.atk)], [k.rel, U().compRel.v(p.rel)], [k.gain, U().inv2.gain(p.mk)], [k.knee, 1], [k.autom, 0], [k.on, 1], [k.lim, 1]];   // automode OFF: si no, la consola ignora attack y release
     let eqTxt = '';
     const eqPlug = eqPluginMain();
-    if (p.eq && eqPlug) eqTxt = ` · EQ: tienes cargado el ${eqPlug} en el Main, no lo toqué (falta calibrarlo)`;
+    if (p.pas && eqPlug === PAS_NOM) {   // Passive calibrado con UC Surface
+      const E = 'main/ch1/eq/', v = p.pas;
+      cambios.push([E + 'bfreq', PAS.bf.indexOf(v.bf) / (PAS.bf.length - 1)], [E + 'bboost', v.bb / 10], [E + 'batten', v.ba / 10],
+        [E + 'mfreq', PAS.hf.indexOf(v.hf) / (PAS.hf.length - 1)], [E + 'mboost', v.hb / 10], [E + 'bbwidth', v.bw / 10],
+        [E + 'hsfreq', PAS.as.indexOf(v.as) / (PAS.as.length - 1)], [E + 'hatten', v.ha / 10], [E + 'eqallon', 1]);
+      eqTxt = ` · Passive: ${v.bf} Hz boost ${v.bb} / atten ${v.ba} · ${v.hf} kHz boost ${v.hb} (ancho ${v.bw}) · atten ${v.ha} en ${v.as} kHz`;
+    }
+    else if (p.eq && eqPlug) eqTxt = ` · EQ: tienes cargado el ${eqPlug} en el Main, no lo toqué (falta calibrarlo)`;
     else if (p.eq) {   // EQ de tono en el Main (mismas escalas que los canales)
       const E = 'main/ch1/eq/', invQ = q => Math.max(0, Math.min(1, Math.log(q / 0.1) / Math.log(36)));
       p.eq.forEach(([i, hz, db, q]) => cambios.push([E + 'eqfreq' + i, C().inv.eqHz(hz)], [E + 'eqgain' + i, C().inv.eqDb(db)], [E + 'eqq' + i, invQ(q)], [E + 'eqbandon' + i, 1]));
@@ -157,7 +171,7 @@
     const E = 'main/ch1/eq/', eqOn = !!leer(E + 'eqallon'), bs = [];
     for (let i = 1; i <= 6; i++) { const f = leer(E + 'eqfreq' + i), gq = leer(E + 'eqgain' + i), on = !!leer(E + 'eqbandon' + i); if (f != null && gq != null) bs.push(`<span style="opacity:${on ? 1 : 0.45}">${i}: ${U().fmtHz(U().eqHz(f))} ${U().eqDb(gq) >= 0 ? '+' : '−'}${Math.abs(U().eqDb(gq)).toFixed(1)}${on ? '' : ' (off)'}</span>`); }
     const plug = eqPluginMain();
-    if (plug) { $('mnEq').innerHTML = `<b>${plug} en el Main ${eqOn ? 'ON' : 'OFF'}</b> · ` + PASIVO.map(x => `${x} ${leer(E + x) == null ? '—' : (+leer(E + x)).toFixed(3)}`).join(' · '); }
+    if (plug) { const pt = plug === PAS_NOM && pasTxt(); $('mnEq').innerHTML = `<b>${plug} en el Main ${eqOn ? 'ON' : 'OFF'}</b> · ` + (pt || PASIVO.map(x => `${x} ${leer(E + x) == null ? '—' : (+leer(E + x)).toFixed(3)}`).join(' · ')); }
     else $('mnEq').innerHTML = bs.length ? `<b>EQ del Main ${eqOn ? 'ON' : 'OFF'}</b> · ${bs.join(' · ')}` : '';
     $('mnAviso').innerHTML = '<div class="hint">Compresor estándar del Main (umbral, ratio, attack, release, ganancia), con las mismas escalas ya calibradas en los canales. El umbral del limitador todavía no está calibrado: la app solo lo enciende.</div>';
   }
