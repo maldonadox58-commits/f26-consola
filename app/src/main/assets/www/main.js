@@ -14,7 +14,8 @@
     { id: 'voz', n: 'Voz al frente', r: 3, atk: 15, rel: 120, obj: 4, mk: 2, txt: 'Más control para que la voz no se pierda cuando sube la orquesta.' },
     { id: 'bus', n: 'Bus de mezcla', r: 2, atk: 30, rel: 200, obj: 2, mk: 1, txt: 'Compresión suave de pegamento.' },
     { id: 'mas', n: 'Mastering suave', r: 1.5, atk: 30, rel: 250, obj: 1.5, mk: 0.5, txt: 'Casi transparente: solo redondea los picos.' },
-    { id: 'har', n: 'Bus Harrison', r: 2, atk: 30, rel: 150, obj: 2, mk: 1, txt: 'Estilo bus de consola Harrison: 2:1 lento con soft knee, solo pega y redondea.' },
+    { id: 'har', n: 'Bus Harrison', r: 2, atk: 30, rel: 150, obj: 2, mk: 1, txt: 'Estilo bus de consola Harrison: 2:1 lento con soft knee, más un EQ de tono suave en el Main (calidez en 100 Hz, menos barro en 350 Hz, menos dureza en 2.5 kHz y aire en 10 kHz).',
+      eq: [[2, 100, 1, 0.7], [3, 350, -1, 0.7], [4, 2500, -1, 1.0], [5, 10000, 1.5, 0.6]] },   // [banda, Hz, dB, Q] — bandas 2–5 (campanas) del EQ de 6 bandas del Main
     { id: 'fue', n: 'Evento grande', r: 4, atk: 10, rel: 100, obj: 5, mk: 2.5, txt: 'Controla fuerte para proteger el sistema con mucho volumen.' },
   ];
   let sel = 'orq'; try { sel = localStorage.getItem('f26_mainPre') || 'orq'; } catch (e) {}
@@ -76,7 +77,14 @@
     const cmp = compActual(), inp = entradaComp(cmp);
     const thr = inp != null ? Math.max(-56, Math.min(0, Math.round(inp - p.obj / (1 - 1 / p.r)))) : -20;
     const k = claves, cambios = [[k.model, 0], [k.thr, U().inv2.thr(thr)], [k.rat, U().inv2.ratio(p.r)], [k.atk, U().compAtk.v(p.atk)], [k.rel, U().compRel.v(p.rel)], [k.gain, U().inv2.gain(p.mk)], [k.knee, 1], [k.autom, 0], [k.on, 1], [k.lim, 1]];   // automode OFF: si no, la consola ignora attack y release
-    const desc = `Main: ${p.n} · umbral ${thr} dB · ${p.r}:1 · attack ${p.atk} ms · release ${p.rel} ms · +${p.mk} dB · limitador ON`;
+    let eqTxt = '';
+    if (p.eq) {   // EQ de tono en el Main (mismas escalas que los canales)
+      const E = 'main/ch1/eq/', invQ = q => Math.max(0, Math.min(1, Math.log(q / 0.1) / Math.log(36)));
+      p.eq.forEach(([i, hz, db, q]) => cambios.push([E + 'eqfreq' + i, C().inv.eqHz(hz)], [E + 'eqgain' + i, C().inv.eqDb(db)], [E + 'eqq' + i, invQ(q)], [E + 'eqbandon' + i, 1]));
+      cambios.push([E + 'eqallon', 1]);
+      eqTxt = ' · EQ ' + p.eq.map(([i, hz, db]) => `${U().fmtHz(hz)} ${db > 0 ? '+' : '−'}${Math.abs(db)}`).join(', ');
+    }
+    const desc = `Main: ${p.n} · umbral ${thr} dB · ${p.r}:1 · attack ${p.atk} ms · release ${p.rel} ms · +${p.mk} dB · limitador ON${eqTxt}`;
     if (!C().grupo(cambios.filter(c => c[0]), desc)) return false;
     bit(desc + (inp == null ? ' <span style="color:var(--dim)">— sin medir el pico todavía: umbral de arranque −20 dB</span>' : ` <span style="color:var(--dim)">— pico a la entrada ≈${inp.toFixed(1)} dB</span>`), motivo ? 'auto' : 'info');
     return true;
@@ -132,6 +140,9 @@
       <div><b>≈+${cmp.mk.toFixed(1)} dB</b><span>Compensación</span></div><div class="${cmp.lim ? '' : 'off'}"><b>${cmp.lim ? 'ON' : 'OFF'}</b><span>Limitador</span></div>
       <div><b>${f2(cmp.raw.red)}</b><span>Reducción (consola)${cmp.redVivo ? ' · en vivo' : ''}</span></div><div><b>${pk != null ? pk.toFixed(1) : '—'}</b><span>Pico Main dBFS</span></div>`;
     $('mnRaw').textContent = `Valores crudos de la consola · umbral ${f2(cmp.raw.thr)} · ratio ${f2(cmp.raw.rat)} · attack ${f2(cmp.raw.atk)} · release ${f2(cmp.raw.rel)} · ganancia ${f2(cmp.raw.gain)} · reducción ${f2(cmp.raw.red)} · limitador umbral ${f2(cmp.raw.limThr)} · limitador reducción ${f2(cmp.raw.limRed)}`;
+    const E = 'main/ch1/eq/', eqOn = !!leer(E + 'eqallon'), bs = [];
+    for (let i = 1; i <= 6; i++) { const f = leer(E + 'eqfreq' + i), gq = leer(E + 'eqgain' + i), on = !!leer(E + 'eqbandon' + i); if (f != null && gq != null) bs.push(`<span style="opacity:${on ? 1 : 0.45}">${i}: ${U().fmtHz(U().eqHz(f))} ${U().eqDb(gq) >= 0 ? '+' : '−'}${Math.abs(U().eqDb(gq)).toFixed(1)}${on ? '' : ' (off)'}</span>`); }
+    $('mnEq').innerHTML = bs.length ? `<b>EQ del Main ${eqOn ? 'ON' : 'OFF'}</b> · ${bs.join(' · ')}` : '';
     $('mnAviso').innerHTML = '<div class="hint">Compresor estándar del Main (umbral, ratio, attack, release, ganancia), con las mismas escalas ya calibradas en los canales. El umbral del limitador todavía no está calibrado: la app solo lo enciende.</div>';
   }
 
