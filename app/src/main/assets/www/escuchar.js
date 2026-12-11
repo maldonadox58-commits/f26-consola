@@ -222,6 +222,14 @@
       x.beginPath(); x.strokeStyle = '#f2a516'; x.lineWidth = 2;
       for (let b = 0; b < ISO.length; b++) { const px = b * bw + bw / 2, py = y(Math.max(top - rango, bandsSlow[b])); b ? x.lineTo(px, py) : x.moveTo(px, py); }
       x.stroke(); x.lineWidth = 1;
+      // referencia elegida (línea azul punteada), alineada al promedio de la mezcla en 200 Hz–4 kHz
+      if (objetivo !== 'vivo' && bandsSlow.every(v => v > -99)) {
+        const c = ISO.map((f, k) => k).filter(k => ISO[k] >= 200 && ISO[k] <= 4000);
+        const off = c.reduce((a, k) => a + bandsSlow[k] - refDb(k), 0) / c.length;
+        x.beginPath(); x.strokeStyle = '#4fa3ff'; x.lineWidth = 2; x.setLineDash([6, 4]);
+        for (let b = 0; b < ISO.length; b++) { const px = b * bw + bw / 2, py = y(Math.max(top - rango, refDb(b) + off)); b ? x.lineTo(px, py) : x.moveTo(px, py); }
+        x.stroke(); x.setLineDash([]); x.lineWidth = 1;
+      }
       // marcar feedback
       for (const a of alertas) { const b = ISO.indexOf(nearestISO(a.f)); x.fillStyle = '#ef4b4b'; x.fillRect(b * bw + 1, 0, bw - 2, 6); }
       // números
@@ -244,33 +252,95 @@
   }
 
   // ---------- Curva objetivo (contra qué se compara) ----------
-  let objetivo = 'vivo', refCurva = null;
-  try { const g = JSON.parse(localStorage.getItem('f26_ref') || 'null'); if (g && g.curva && g.curva.length === ISO.length) refCurva = g; } catch (e) {}
+  // Librería de referencias: canciones subidas (merengue, bachata…) o aprendidas de lo que suena.
+  let objetivo = 'vivo', refCurva = null, refs = [];
+  try { refs = JSON.parse(localStorage.getItem('f26_refs') || '[]'); } catch (e) {}
+  try { const g = JSON.parse(localStorage.getItem('f26_ref') || 'null'); if (g && g.curva && g.curva.length === ISO.length && !refs.some(r => r.fecha === g.fecha)) { refs.push(g); localStorage.removeItem('f26_ref'); } } catch (e) {}
+  refs = refs.filter(r => r && r.curva && r.curva.length === ISO.length);
+  const guardarRefs = () => { try { localStorage.setItem('f26_refs', JSON.stringify(refs)); } catch (e) {} };
+  try { const i = +localStorage.getItem('f26_refSel'); if (refs[i] && localStorage.getItem('f26_obj') === 'ref') { refCurva = refs[i]; objetivo = 'ref'; } } catch (e) {}
   function refDb(b) {
     if (objetivo === 'rosa') return 0;
     if (objetivo === 'ref' && refCurva) return refCurva.curva[b];
     return -1.5 * Math.log2(ISO[b] / 1000);
   }
+  const etiqueta = r => `${r.genero ? r.genero + ' · ' : ''}${r.nombre}${r.fuente === 'archivo' ? ' 🎵' : ' 🎤'}`;
   function pintarObj() {
     const sel = $('esObj'); if (!sel) return;
     sel.innerHTML = '<option value="vivo">Curva típica de mezcla en vivo</option><option value="rosa">Ruido rosa (plano)</option>' +
-      (refCurva ? `<option value="ref">Referencia aprendida: ${refCurva.nombre}</option>` : '');
-    sel.value = objetivo === 'ref' && !refCurva ? 'vivo' : objetivo;
+      refs.map((r, i) => `<option value="ref:${i}">Referencia: ${etiqueta(r)}</option>`).join('');
+    const i = refs.indexOf(refCurva);
+    sel.value = objetivo === 'ref' && i >= 0 ? 'ref:' + i : (objetivo === 'ref' ? 'vivo' : objetivo);
+    if (objetivo === 'ref' && i < 0) objetivo = 'vivo';
+    const bb = $('esRefBorrar'); if (bb) bb.hidden = !(objetivo === 'ref' && i >= 0);
   }
+  function elegirObj(v) {
+    if (v.startsWith('ref:')) { refCurva = refs[+v.slice(4)] || null; objetivo = refCurva ? 'ref' : 'vivo'; try { localStorage.setItem('f26_refSel', v.slice(4)); } catch (e) {} }
+    else objetivo = v;
+    try { localStorage.setItem('f26_obj', objetivo); } catch (e) {}
+    pintarObj();
+  }
+  function agregarRef(r) { refs.push(r); guardarRefs(); refCurva = r; objetivo = 'ref'; try { localStorage.setItem('f26_refSel', refs.length - 1); localStorage.setItem('f26_obj', 'ref'); } catch (e) {} pintarObj(); }
+  // Curva de tono normalizada (0 dB = promedio 200 Hz–4 kHz)
+  const normalizar = prom => { const c = ISO.map((f, k) => k).filter(k => ISO[k] >= 200 && ISO[k] <= 4000); const m = c.reduce((a, k) => a + prom[k], 0) / c.length; return prom.map(v => Math.max(-40, v - m)); };
+
   function aprender() {
     if (!activo && !iniciar()) return;
     const nombre = prompt('Nombre de la referencia (ej. canción o "ruido rosa YouTube"):', 'Referencia') || 'Referencia';
+    const genero = prompt('Género (merengue, bachata, salsa, típico…):', '') || '';
     reset(); const b = $('esAprender'); b.disabled = true; let t = 30;
     const iv = setInterval(() => { b.textContent = `Aprendiendo… ${t}s`; if (--t < 0) { clearInterval(iv); b.disabled = false; b.textContent = 'Aprender de lo que suena (30 s)';
       if (longCount < 40 || longRms / Math.max(1, longCount) < -50) { alert('No llegó suficiente señal. Sube el volumen y vuelve a intentar.'); return; }
       const prom = Array.from(longSum, v => 10 * Math.log10(v / longCount + 1e-14));
-      const centro = ISO.map((f, k) => k).filter(k => ISO[k] >= 200 && ISO[k] <= 4000);
-      const m = centro.reduce((a, k) => a + prom[k], 0) / centro.length;
-      refCurva = { nombre, curva: prom.map(v => Math.max(-40, v - m)), fecha: new Date().toISOString() };
-      try { localStorage.setItem('f26_ref', JSON.stringify(refCurva)); } catch (e) {}
-      objetivo = 'ref'; pintarObj();
-      $('esDiag').innerHTML = `<div class="zona ok"><b>✓ Referencia "${nombre}" guardada</b><div>A partir de ahora el diagnóstico y el piloto comparan contra esta curva. Desajusta el EQ y mira si lo regresan.</div></div>`;
+      agregarRef({ nombre, genero, curva: normalizar(prom), fecha: new Date().toISOString(), fuente: 'vivo' });
+      $('esDiag').innerHTML = `<div class="zona ok"><b>✓ Referencia "${nombre}" guardada</b><div>A partir de ahora el diagnóstico y el piloto comparan contra esta curva.</div></div>`;
     } }, 1000);
+  }
+
+  // ---------- Subir una canción de referencia (mp3, m4a, wav…) y sacar su curva de tono ----------
+  function bandasDe(mag, df) {
+    const out = new Float64Array(ISO.length);
+    for (let b = 0; b < ISO.length; b++) {
+      const lo = ISO[b] / Math.pow(2, 1 / 6), hi = ISO[b] * Math.pow(2, 1 / 6); let s = 0;
+      for (let k = Math.max(1, Math.floor(lo / df)); k <= Math.min(mag.length - 1, Math.ceil(hi / df)); k++) {
+        const a = Math.max(lo, (k - 0.5) * df), z = Math.min(hi, (k + 0.5) * df); if (z > a) s += mag[k] * (z - a) / df; }
+      out[b] = s * 0.667;
+    }
+    return out;
+  }
+  async function subirRef(file) {
+    const est = $('esRefEst'); est.textContent = 'Leyendo ' + file.name + '…';
+    let buf;
+    try { const Ctx = window.AudioContext || window.webkitAudioContext; const ctx = new Ctx(); buf = await ctx.decodeAudioData(await file.arrayBuffer()); try { ctx.close(); } catch (e) {} }
+    catch (e) { est.textContent = 'No pude leer ese archivo de audio (' + (e.message || e) + '). Prueba con mp3, m4a o wav.'; return; }
+    const chs = []; for (let c = 0; c < buf.numberOfChannels; c++) chs.push(buf.getChannelData(c));
+    const L = buf.length, srf = buf.sampleRate, df = srf / N, hop = N / 2, suma = new Float64Array(ISO.length);
+    let cuenta = 0, pos = 0;
+    const re = new Float32Array(N), im = new Float32Array(N), mag = new Float32Array(N / 2);
+    await new Promise(fin => {
+      (function tanda() {
+        const t0 = performance.now();
+        while (pos + N <= L && performance.now() - t0 < 40) {
+          let rms = 0;
+          for (let i = 0; i < N; i++) { let v = 0; for (const ch of chs) v += ch[pos + i]; v /= chs.length; re[i] = v * win[i]; im[i] = 0; rms += v * v; }
+          pos += hop;
+          if (10 * Math.log10(rms / N + 1e-14) < -50) continue;          // saltar silencios (intro, final)
+          fft(re, im);
+          for (let k = 1; k < N / 2; k++) mag[k] = (re[k] * re[k] + im[k] * im[k]) / (WSUM * WSUM) * 4;
+          const bs = bandasDe(mag, df); for (let b = 0; b < ISO.length; b++) suma[b] += bs[b];
+          cuenta++;
+        }
+        est.textContent = `Analizando ${file.name}… ${Math.min(100, Math.round(pos / L * 100))}%`;
+        if (pos + N <= L) setTimeout(tanda, 0); else fin();
+      })();
+    });
+    if (cuenta < 20) { est.textContent = 'La canción es muy corta o casi no tiene señal.'; return; }
+    const prom = Array.from(suma, v => 10 * Math.log10(v / cuenta + 1e-14));
+    const base = file.name.replace(/\.[^.]+$/, '');
+    const nombre = prompt('Nombre de la referencia:', base) || base;
+    const genero = prompt('Género (merengue, bachata, salsa, típico…):', '') || '';
+    agregarRef({ nombre, genero, curva: normalizar(prom), fecha: new Date().toISOString(), fuente: 'archivo', seg: Math.round(L / srf) });
+    est.innerHTML = `✓ <b>${etiqueta(refCurva)}</b> guardada (${L / srf >= 60 ? Math.round(L / srf / 60) + " min" : Math.round(L / srf) + " s"} analizados). Ahora pon a sonar la banda, toca <b>Escuchar</b> y luego <b>Analizar</b>: el diagnóstico compara tu Main contra esta canción. La línea azul punteada en el RTA es la referencia.`;
   }
 
   // ---------- Diagnóstico de la mezcla ----------
@@ -472,7 +542,10 @@
       $('esReset').onclick = reset;
       $('esAutoFb').onchange = e => { if (e.target.checked && !(window.F26Control && F26Control.activo())) { alert('Primero activa "Control de la consola" arriba y conecta la consola.'); e.target.checked = false; return; } autoFb = e.target.checked; if (autoFb && !activo) iniciar(); };
       $('esAutoRest').onclick = quitarAutos;
-      pintarObj(); $('esObj').onchange = e => { objetivo = e.target.value; };
+      pintarObj(); $('esObj').onchange = e => elegirObj(e.target.value);
+      $('esRefSubir').onclick = () => $('esRefFile').click();
+      $('esRefFile').onchange = e => { const f = e.target.files && e.target.files[0]; if (f) subirRef(f); e.target.value = ''; };
+      $('esRefBorrar').onclick = () => { const i = refs.indexOf(refCurva); if (i < 0 || !confirm('¿Borrar la referencia «' + refCurva.nombre + '»?')) return; refs.splice(i, 1); guardarRefs(); refCurva = null; elegirObj('vivo'); };
       $('esAprender').onclick = aprender;
       $('esAuto15').onclick = auto15;
       $('esAnalizar').onclick = () => ($('esModo').value === 'rosa' ? medirRosa() : diagnosticar());
@@ -503,7 +576,7 @@
       const plano = bs.every(b => Math.abs(bandsZona[b] - m) < 8);
       return variacion < 3 && plano;
     },
-    ponerObjetivo(o) { objetivo = o; pintarObj(); },
+    ponerObjetivo(o) { elegirObj(o); },
     umbral() { return objetivo === 'vivo' ? 4 : 2; },
     objetivo: () => objetivo,
   };

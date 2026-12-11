@@ -6,6 +6,9 @@ import android.content.Context;
 import android.net.wifi.WifiManager;
 import android.os.Bundle;
 import android.view.WindowManager;
+import android.content.Intent;
+import android.net.Uri;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -16,6 +19,8 @@ public class MainActivity extends Activity {
     private NetBridge bridge;
     private AudioBridge audio;
     private WifiManager.MulticastLock lock;
+    private ValueCallback<Uri[]> elegirArchivo;
+    private static final int REQ_ARCHIVO = 4711;
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override
@@ -47,7 +52,20 @@ public class MainActivity extends Activity {
         s.setSupportZoom(false);
         s.setTextZoom(100);
         web.setWebViewClient(new WebViewClient());
-        web.setWebChromeClient(new WebChromeClient());
+        web.setWebChromeClient(new WebChromeClient() {
+            // <input type="file">: abrir el selector de archivos de Android (canción de referencia)
+            @Override
+            public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
+                if (elegirArchivo != null) elegirArchivo.onReceiveValue(null);
+                elegirArchivo = cb;
+                Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.setType("audio/*");
+                try { startActivityForResult(Intent.createChooser(i, "Canción de referencia"), REQ_ARCHIVO); }
+                catch (Exception e) { elegirArchivo = null; return false; }
+                return true;
+            }
+        });
 
         bridge = new NetBridge(this, web);
         web.addJavascriptInterface(bridge, "NativeNet");
@@ -55,6 +73,19 @@ public class MainActivity extends Activity {
         web.addJavascriptInterface(audio, "NativeAudio");
         setContentView(web);
         web.loadUrl("file:///android_asset/www/index.html");
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == REQ_ARCHIVO) {
+            if (elegirArchivo != null) {
+                Uri u = (resultCode == RESULT_OK && data != null) ? data.getData() : null;
+                elegirArchivo.onReceiveValue(u != null ? new Uri[]{ u } : null);
+                elegirArchivo = null;
+            }
+            return;
+        }
+        super.onActivityResult(requestCode, resultCode, data);
     }
 
     @Override

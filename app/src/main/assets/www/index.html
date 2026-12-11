@@ -183,6 +183,9 @@
     <div class="row"><b style="font-size:15px">Diagnóstico</b>
       <select id="esModo" style="flex:1"><option value="mezcla">Mezcla (música / banda)</option><option value="rosa">Ruido rosa (medir el sistema)</option></select></div>
     <div class="row" style="margin-top:8px"><span class="hint" style="margin:0">Comparar contra:</span><select id="esObj"><option value="vivo">Curva típica de mezcla en vivo</option></select></div>
+    <div class="row" style="margin-top:6px;gap:6px"><button id="esRefSubir">🎵 Subir canción de referencia</button><button id="esRefBorrar" class="sec" style="width:auto" hidden>Borrar</button></div>
+    <input type="file" id="esRefFile" accept="audio/*" hidden>
+    <div id="esRefEst" class="hint">Sube un tema que suene como quieres que suene tu mezcla (un merengue, una bachata…). La app saca su curva de tono y compara tu Main contra ella.</div>
     <div class="row" style="margin-top:6px"><button id="esAprender" class="sec">Aprender de lo que suena (30 s)</button></div>
     <div class="row" style="margin-top:8px"><button id="esAnalizar">Analizar</button><button id="esAuto15" class="sec">Medir 15 s y ajustar solo</button></div>
     <div id="esDiag"><div class="hint">Toca <b>Escuchar</b> con la banda tocando, espera 10–20 s y luego <b>Analizar mezcla</b>. Las sugerencias cruzan lo que se oye con los nombres, medidores y EQ de la consola.</div></div>
