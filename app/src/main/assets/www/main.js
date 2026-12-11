@@ -47,6 +47,17 @@
   }
   const leer = k => k ? C().leer(k) : null;
 
+  // EQ del Main: estándar (eqgainN…) o plugin. El Passive (tipo Pultec) usa bboost/batten/bfreq/mboost/bbwidth/mfreq/hatten/hsfreq.
+  const PASIVO = ['bfreq', 'bboost', 'batten', 'mfreq', 'mboost', 'bbwidth', 'hsfreq', 'hatten'];
+  function eqPluginMain() {
+    const E = 'main/ch1/eq/', cl = window.F26.cliente && F26.cliente();
+    const z = cl && cl.zlibData && cl.zlibData.main && cl.zlibData.main.ch1 && cl.zlibData.main.ch1.eq;
+    if (z && 'bboost' in z) return 'EQ Passive (tipo Pultec)';
+    if (z && !('eqgain2' in z)) return 'EQ plugin';
+    if (!z && leer(E + 'bboost') != null) return 'EQ Passive (tipo Pultec)';
+    return null;
+  }
+
   // ---- Lectura del compresor del Main ----
   let redVista = new Set();
   function compActual() {
@@ -78,7 +89,9 @@
     const thr = inp != null ? Math.max(-56, Math.min(0, Math.round(inp - p.obj / (1 - 1 / p.r)))) : -20;
     const k = claves, cambios = [[k.model, 0], [k.thr, U().inv2.thr(thr)], [k.rat, U().inv2.ratio(p.r)], [k.atk, U().compAtk.v(p.atk)], [k.rel, U().compRel.v(p.rel)], [k.gain, U().inv2.gain(p.mk)], [k.knee, 1], [k.autom, 0], [k.on, 1], [k.lim, 1]];   // automode OFF: si no, la consola ignora attack y release
     let eqTxt = '';
-    if (p.eq) {   // EQ de tono en el Main (mismas escalas que los canales)
+    const eqPlug = eqPluginMain();
+    if (p.eq && eqPlug) eqTxt = ` · EQ: tienes cargado el ${eqPlug} en el Main, no lo toqué (falta calibrarlo)`;
+    else if (p.eq) {   // EQ de tono en el Main (mismas escalas que los canales)
       const E = 'main/ch1/eq/', invQ = q => Math.max(0, Math.min(1, Math.log(q / 0.1) / Math.log(36)));
       p.eq.forEach(([i, hz, db, q]) => cambios.push([E + 'eqfreq' + i, C().inv.eqHz(hz)], [E + 'eqgain' + i, C().inv.eqDb(db)], [E + 'eqq' + i, invQ(q)], [E + 'eqbandon' + i, 1]));
       cambios.push([E + 'eqallon', 1]);
@@ -95,7 +108,8 @@
     const main = todas.filter(k => k.startsWith('main/'));
     const dyn = todas.filter(k => !/^line\//.test(k) && /comp|limit|dyn|gate/i.test(k));
     const raices = [...new Set(todas.map(k => k.split('/')[0]))];
-    return `F-26 Consola · claves del Main\nRaíces (${raices.length}): ${raices.join(', ')}\n\nMain (${main.length}):\n${main.join('\n')}\n\nDinámica fuera de canales (${dyn.length}):\n${dyn.join('\n')}`;
+    const val = k => { if (!/\/(opt|eq|comp|limit)\//.test(k)) return k; const v = leer(k); return k + ' = ' + (v == null ? '—' : (+v).toFixed(3)); };
+    return `F-26 Consola · claves del Main\nRaíces (${raices.length}): ${raices.join(', ')}\n\nMain (${main.length}):\n${main.map(val).join('\n')}\n\nDinámica fuera de canales (${dyn.length}):\n${dyn.join('\n')}`;
   }
   function avisoClaves() {
     if (avisado) return; avisado = true;
@@ -142,7 +156,9 @@
     $('mnRaw').textContent = `Valores crudos de la consola · umbral ${f2(cmp.raw.thr)} · ratio ${f2(cmp.raw.rat)} · attack ${f2(cmp.raw.atk)} · release ${f2(cmp.raw.rel)} · ganancia ${f2(cmp.raw.gain)} · reducción ${f2(cmp.raw.red)} · limitador umbral ${f2(cmp.raw.limThr)} · limitador reducción ${f2(cmp.raw.limRed)}`;
     const E = 'main/ch1/eq/', eqOn = !!leer(E + 'eqallon'), bs = [];
     for (let i = 1; i <= 6; i++) { const f = leer(E + 'eqfreq' + i), gq = leer(E + 'eqgain' + i), on = !!leer(E + 'eqbandon' + i); if (f != null && gq != null) bs.push(`<span style="opacity:${on ? 1 : 0.45}">${i}: ${U().fmtHz(U().eqHz(f))} ${U().eqDb(gq) >= 0 ? '+' : '−'}${Math.abs(U().eqDb(gq)).toFixed(1)}${on ? '' : ' (off)'}</span>`); }
-    $('mnEq').innerHTML = bs.length ? `<b>EQ del Main ${eqOn ? 'ON' : 'OFF'}</b> · ${bs.join(' · ')}` : '';
+    const plug = eqPluginMain();
+    if (plug) { $('mnEq').innerHTML = `<b>${plug} en el Main ${eqOn ? 'ON' : 'OFF'}</b> · ` + PASIVO.map(x => `${x} ${leer(E + x) == null ? '—' : (+leer(E + x)).toFixed(3)}`).join(' · '); }
+    else $('mnEq').innerHTML = bs.length ? `<b>EQ del Main ${eqOn ? 'ON' : 'OFF'}</b> · ${bs.join(' · ')}` : '';
     $('mnAviso').innerHTML = '<div class="hint">Compresor estándar del Main (umbral, ratio, attack, release, ganancia), con las mismas escalas ya calibradas en los canales. El umbral del limitador todavía no está calibrado: la app solo lo enciende.</div>';
   }
 

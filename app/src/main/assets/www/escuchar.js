@@ -353,6 +353,8 @@
   let eqMainPend = null;
   function bandasMain() {
     const M = 'main/ch1/eq/', U = window.F26Util, out = [];
+    const cl = window.F26 && F26.cliente && F26.cliente(), z = cl && cl.zlibData && cl.zlibData.main && cl.zlibData.main.ch1 && cl.zlibData.main.ch1.eq;
+    if (z && !('eqgain2' in z)) return out;   // hay un plugin de EQ (p. ej. Passive) en el Main: sus claves son otras
     for (let i = 1; i <= 6; i++) { const f = F26Control.leer(M + 'eqfreq' + i), g = F26Control.leer(M + 'eqgain' + i); if (f != null && g != null) out.push({ i, hz: U.eqHz(f), db: U.eqDb(g) }); }
     return out;
   }
