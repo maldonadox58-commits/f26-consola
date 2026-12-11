@@ -47,29 +47,57 @@
   function cambiosCanal(c, p) {
     const b = `line/ch${c.n}`, k = intensidad / 100, inv = C().inv, out = [];
     out.push([`${b}/filter/hpf`, inv.hpf(p.hpf)]);
-    p.b.forEach(([hz, db, q], i) => {
+    const pl = plugins(c);
+    let nota = '';
+    if (pl.eq !== 'std') nota += ` · EQ: plugin ${pl.eqRaw.toFixed(2)} cargado, no lo toco (falta calibrar sus claves)`;
+    else p.b.forEach(([hz, db, q], i) => {
       const n = i + 1, gdb = Math.round(db * k * 2) / 2;
       out.push([`${b}/eq/eqfreq${n}`, inv.eqHz(hz)], [`${b}/eq/eqgain${n}`, inv.eqDb(gdb)], [`${b}/eq/eqbandon${n}`, gdb !== 0 ? 1 : 0]);
       if (n === 1) out.push([`${b}/eq/eqbandop1`, 0]);
       if (n === 4) out.push([`${b}/eq/eqbandop4`, p.sh4 ? 1 : 0]);
       if (!(n === 4 && p.sh4)) out.push([`${b}/eq/eqq${n}`, invQ(q)]);
     });
-    out.push([`${b}/eq/eqallon`, 1]);
-    let nota = '';
-    if (conComp && p.comp) {
+    if (pl.eq === 'std') out.push([`${b}/eq/eqallon`, 1]);
+    if (conComp && p.comp && pl.comp === 'tube') {   // compresor Tube (tipo LA-2A): se ajusta con Peak, no con umbral/ratio
+      if (U().picoCanal(c) != null) { out.push([`${b}/comp/peak`, TUBE_PEAK[p.t] || 0.30], [`${b}/comp/on`, 1]); nota += ` · comp Tube: peak ${Math.round((TUBE_PEAK[p.t] || 0.30) * 100)}`; }
+      else nota += ' · comp Tube sin tocar (no ha sonado todavía)';
+    } else if (conComp && p.comp && pl.comp === 'fet') nota += ' · comp FET cargado: no lo toco (falta calibrar)';
+    else if (conComp && p.comp) {
       const pk = U().picoCanal(c);
       if (pk != null) {   // umbral para comprimir ≈gr dB en los picos, con ratio suave
         const fd = U().faderToDb(c.volume), entrada = pk - (isFinite(fd) ? fd : 0);
         const thr = Math.max(-56, Math.min(0, Math.round(entrada - p.comp.gr / (1 - 1 / p.comp.r))));
         const mk = Math.round(p.comp.gr / 2 * 2) / 2;
-        out.push([`${b}/opt/compmodel`, 0]);   // compresor estándar (el Tube/FET no tiene ratio ni attack)
         out.push([`${b}/comp/threshold`, U().inv2.thr(thr)], [`${b}/comp/ratio`, U().inv2.ratio(p.comp.r)], [`${b}/comp/attack`, U().compAtk.v(p.comp.atk)],
           [`${b}/comp/release`, U().compRel.v(p.comp.rel)], [`${b}/comp/gain`, U().inv2.gain(mk)], [`${b}/comp/on`, 1]);
         out.push([`${b}/comp/softknee`, 1], [`${b}/comp/automode`, 0]);   // manual: si no, ignora attack y release
-        nota = ` · comp ${p.comp.r}:1 umbral ${thr} dB`;
-      } else nota = ' · comp sin tocar (no ha sonado todavía)';
+        nota += ` · comp ${p.comp.r}:1 umbral ${thr} dB`;
+      } else nota += ' · comp sin tocar (no ha sonado todavía)';
     }
     return { out, nota };
+  }
+
+  // Plugin cargado en el Fat Channel de cada canal: se respeta, no se cambia de modelo.
+  const TUBE_PEAK = { voz: 0.35, coro: 0.30, metal: 0.25, bajo: 0.35 };   // Peak Reduction 0–100 (arranque suave; afinar de oído)
+  function plugins(c) {
+    const b = `line/ch${c.n}/opt/`, em = C().leer(b + 'eqmodel') || 0, cm = C().leer(b + 'compmodel') || 0;
+    return { eq: em < 0.05 ? 'std' : 'plugin', eqRaw: em, comp: cm < 0.05 ? 'std' : cm < 0.15 ? 'tube' : 'fet', compRaw: cm };
+  }
+  const NOM_COMP = { std: 'Comp estándar', tube: 'Comp Tube', fet: 'Comp FET' };
+
+  // Volcado de todas las claves y valores de un canal (para calibrar los plugins)
+  function clavesCanal(n) {
+    const cl = window.F26.cliente && F26.cliente(); if (!cl || !cl.zlibData) return 'Conecta la consola primero.';
+    const raiz = cl.zlibData && cl.zlibData.line && cl.zlibData.line['ch' + n]; if (!raiz) return 'No encontré line/ch' + n + ' en el estado de la consola.';
+    const out = [];
+    (function rec(o, pre, prof) {
+      if (o == null || typeof o !== 'object' || o instanceof Uint8Array || prof > 8) { out.push(pre); return; }
+      const ks = Object.keys(o); if (Object.getOwnPropertySymbols(o).length || !ks.length) out.push(pre);
+      ks.forEach(k => rec(o[k], pre + '/' + k, prof + 1));
+    })(raiz, 'line/ch' + n, 0);
+    const c = (F26.canales() || [])[n - 1] || {}, pl = plugins({ n });
+    return `F-26 Consola · claves del CH ${n} ${c.name || ''}\nEQ ${pl.eq} (eqmodel ${pl.eqRaw.toFixed(3)}) · ${NOM_COMP[pl.comp]} (compmodel ${pl.compRaw.toFixed(3)})\n\n` +
+      [...new Set(out)].filter(k => /\/(opt|eq|comp|filter|gate|limit)\//.test(k)).map(k => { const v = C().leer(k); return k + ' = ' + (v == null ? '—' : (+v).toFixed(3)); }).join('\n');
   }
 
   function lista() { const Cs = (window.F26 && F26.canales && F26.canales()) || []; return Cs.map(c => ({ c, p: perfilDe(c) })); }
@@ -92,7 +120,7 @@
       const dis = !p ? 'disabled' : '';
       return `<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)">
         <input type="checkbox" data-n="${c.n}" ${p && !excl.has(c.n) ? 'checked' : ''} ${dis}>
-        <div style="flex:1;min-width:0"><b>${c.n} ${c.name}</b> <span style="color:var(--dim);font-size:12px">${p ? p.n : (RE_PISTA.test(c.name || '') ? 'pista — no se toca' : 'no reconocido — no se toca')}</span>
+        <div style="flex:1;min-width:0"><b>${c.n} ${c.name}</b> <span style="color:var(--dim);font-size:12px">${p ? p.n + (() => { const pl = plugins(c); return ` · ${pl.eq === 'std' ? 'EQ estándar' : '<span style="color:#f5a623">EQ plugin</span>'} · ${pl.comp === 'std' ? NOM_COMP.std : '<span style="color:#f5a623">' + NOM_COMP[pl.comp] + '</span>'}`; })() : (RE_PISTA.test(c.name || '') ? 'pista — no se toca' : 'no reconocido — no se toca')}</span>
         ${p ? `<div class="hint" style="margin:2px 0 0;font-size:12px">HPF ${U().fmtHz(p.hpf)} · ${p.b.filter(x => x[1]).map(([hz, db]) => `${U().fmtHz(hz)} ${db > 0 ? '+' : '−'}${Math.abs(Math.round(db * intensidad / 50) / 2)}`).join(' · ')}</div>` : ''}</div>
         ${p ? `<button class="sec mini" data-solo="${c.n}" style="width:auto;margin:0">Solo este</button>` : ''}</div>`;
     }).join('') || '<div class="hint">Conecta la consola (o toca Demo) para ver los canales.</div>';
@@ -109,6 +137,8 @@
     $('haComp').onchange = e => { conComp = e.target.checked; guardar(); };
     $('haAplicar').onclick = () => aplicar(null);
     $('haMain').onclick = () => { window.F26Main && F26Main.elegir && F26Main.elegir('har'); };
+    $('haClaves').onclick = () => { const n = parseInt(prompt('¿Qué canal? (1–16)', '1'), 10); if (!(n >= 1 && n <= 16)) return; const t = clavesCanal(n);
+      window.NativeNet && NativeNet.share ? NativeNet.share('Claves CH ' + n + ' F-26', t) : (navigator.clipboard && navigator.clipboard.writeText(t)); bit('Claves del CH ' + n + ' listas para enviar.'); };
     $('haPerfiles').innerHTML = PERFIL.map(p => `<div style="padding:3px 0"><b>${p.n}:</b> ${p.txt}</div>`).join('');
     setInterval(() => { if (!$('panelHarrison').hidden) pintar(); }, 1000);
     pintar();

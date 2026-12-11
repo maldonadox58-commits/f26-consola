@@ -242,13 +242,14 @@
 <section id="panelHarrison" hidden style="padding:12px">
   <div class="card">
     <div class="row"><b style="font-size:15px">Modo Harrison</b><span class="pill">EQ ancho · color suave</span></div>
-    <div class="hint" style="margin-top:4px">Lleva el Fat Channel de la 16R al estilo de una consola <b>Harrison 32 Series</b>: curvas de EQ anchas y musicales (Q 0.6–1.0), HPF por instrumento y compresión suave 2:1 con soft knee. Reconoce cada canal por su <b>nombre</b>; la pista de música no se toca. Aplícalo con la banda tocando para que el compresor mida los picos.</div>
+    <div class="hint" style="margin-top:4px">Lleva el Fat Channel de la 16R al estilo de una consola <b>Harrison 32 Series</b>: curvas de EQ anchas y musicales (Q 0.6–1.0), HPF por instrumento y compresión suave 2:1 con soft knee. <b>Respeta el plugin cargado</b> en cada canal: si tiene el compresor Tube lo ajusta con su Peak; el FET y los EQ de plugin no se tocan hasta calibrarlos. Reconoce cada canal por su <b>nombre</b>; la pista de música no se toca. Aplícalo con la banda tocando para que el compresor mida los picos.</div>
     <div style="display:flex;align-items:center;gap:8px;margin-top:10px"><span style="font-size:13px">Intensidad</span>
       <button class="sec" id="haMenos" style="width:auto;margin:0">−</button><b id="haInt" style="min-width:48px;text-align:center">100%</b><button class="sec" id="haMas" style="width:auto;margin:0">+</button></div>
     <label style="display:block;margin-top:8px;font-size:13px"><input type="checkbox" id="haComp" checked> Incluir compresión suave (voces, coros, metales, bajo)</label>
     <div id="haLista" style="margin-top:8px"></div>
     <button id="haAplicar">Aplicar Modo Harrison</button>
     <button class="sec" id="haMain">Bus Harrison en el Main…</button>
+    <button class="sec" id="haClaves">Enviar claves de un canal (plugins)</button>
     <div class="hint">Todo entra como <b>un solo cambio</b>: un toque de <b>Deshacer</b> lo quita completo y sirve de A/B. No mueve faders, ganancia ni gates. Si el Piloto está encendido, sigue trabajando encima de estos ajustes.</div>
   </div>
   <div class="card"><b>Perfiles</b><div id="haPerfiles" class="hint" style="font-size:13px;line-height:1.45"></div></div>
