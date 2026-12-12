@@ -24,7 +24,7 @@ Pestaña **Main**: aplica los presets de F-26 Dinámica (orquesta en vivo, voz a
 
 ## Modo Harrison
 
-Pestaña **Harrison**: lleva el Fat Channel de cada canal al estilo de una consola Harrison 32 Series — EQ ancho y musical, HPF por instrumento y compresión suave 2:1 con soft knee — según el nombre del canal (voz, coros, metales, bajo, piano, güira, percusión). La pista de música no se toca. Intensidad de 25 % a 150 %. Todo entra como un solo cambio: **Deshacer** lo quita completo (A/B). En **Main** hay además el preset **Bus Harrison**.
+Pestaña **Harrison**: lleva el Fat Channel de cada canal al estilo de una consola Harrison 32 Series — EQ ancho y musical, HPF por instrumento y compresión suave 2:1 con soft knee — según el nombre del canal (voz, coros, metales, bajo, piano, güira, percusión). La pista de música no se toca. Intensidad de 25 % a 150 %. Todo entra como un solo cambio: **Deshacer** lo quita completo (A/B). En **Main** hay además el preset **Bus Harrison**, y en la misma pestaña Harrison se puede aplicar el **Bus Harrison a los monitores** (Aux 1–6, con sus nombres): mismo color, con menos aire para evitar feedback y sin subir ganancia.
 
 ## Óptico F-26
 

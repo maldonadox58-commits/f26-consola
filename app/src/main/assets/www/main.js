@@ -189,7 +189,65 @@
       picos = picos.filter(p => now - p.t < 10000); if (v > -60) picos.push({ t: now, v });
     }, 100);
     setInterval(() => { if (!claves || !claves.thr) claves = buscarClaves(); if (claves && !claves.thr && claves.todas.length > 20) avisoClaves(); automatico(); if (!$('panelMain').hidden) pintar(); }, 1000);
-    pintar();
+    pintar(); initAux();
+  }
+  // ---- Bus Harrison en los envíos de monitores (Aux 1–6) ----
+  // Mismo carácter que el Bus Harrison del Main, pensado para cuñas: sin compensación de ganancia
+  // y con menos aire arriba (menos riesgo de feedback). No hay medidor de los aux: umbral fijo
+  // de −10 dB para que solo agarre los picos.
+  const AUX_HAR = { r: 2, atk: 30, rel: 150, thr: -10, mk: 0,
+    eq: [[2, 100, 1, 0.7], [3, 350, -1, 0.7], [4, 2500, -1, 1.0], [5, 10000, 0.5, 0.6]],
+    pas: { bf: 60, bb: 2, ba: 2, hf: 10, hb: 1, bw: 5, as: 20, ha: 1 } };
+  let auxSel = new Set([1, 2, 3, 4, 5, 6]); try { const v = JSON.parse(localStorage.getItem('f26_auxHar') || 'null'); if (Array.isArray(v)) auxSel = new Set(v); } catch (e) {}
+  const nombreAux = n => { const d = (C() && C().geqDestinos ? C().geqDestinos() : []).find(x => x.id === 'aux' + n); return (d && d.nombre) || ('Aux ' + n); };
+  function eqPluginDe(B) {
+    const cl = window.F26.cliente && F26.cliente(); let z = cl && cl.zlibData; for (const p of (B + '/eq').split('/')) z = z && z[p];
+    if (z && 'bboost' in z) return PAS_NOM; if (z && !('eqgain2' in z)) return 'EQ plugin';
+    if (!z && leer(B + '/eq/bboost') != null) return PAS_NOM; return null;
+  }
+  function cambiosAux(n) {
+    const B = `aux/ch${n}`, cl = window.F26.cliente && F26.cliente(); if (!cl) return null;
+    const del = todasClaves(cl).filter(k => k.startsWith(B + '/')); if (!del.length) return null;
+    const f = re => del.find(k => re.test(k)) || null, p = AUX_HAR, out = [];
+    const k = { model: f(/\/opt\/compmodel$/), thr: f(/\/comp\/threshold$/), rat: f(/\/comp\/ratio$/), atk: f(/\/comp\/attack$/), rel: f(/\/comp\/release$/), gain: f(/\/comp\/gain$/), knee: f(/\/comp\/softknee$/), autom: f(/\/comp\/automode$/), on: f(/\/comp\/on$/) };
+    let nota = '';
+    if (k.thr) { out.push([k.model, 0], [k.thr, U().inv2.thr(p.thr)], [k.rat, U().inv2.ratio(p.r)], [k.atk, U().compAtk.v(p.atk)], [k.rel, U().compRel.v(p.rel)], [k.gain, U().inv2.gain(p.mk)], [k.knee, 1], [k.autom, 0], [k.on, 1]); nota += `comp 2:1 umbral ${p.thr} dB`; }
+    else nota += 'sin compresor en este envío';
+    const E = B + '/eq/', plug = eqPluginDe(B);
+    if (plug === PAS_NOM) { const v = p.pas;
+      out.push([E + 'bfreq', PAS.bf.indexOf(v.bf) / (PAS.bf.length - 1)], [E + 'bboost', v.bb / 10], [E + 'batten', v.ba / 10], [E + 'mfreq', PAS.hf.indexOf(v.hf) / (PAS.hf.length - 1)],
+        [E + 'mboost', v.hb / 10], [E + 'bbwidth', v.bw / 10], [E + 'hsfreq', PAS.as.indexOf(v.as) / (PAS.as.length - 1)], [E + 'hatten', v.ha / 10], [E + 'eqallon', 1]);
+      nota += ' · Passive 60 Hz / aire suave'; }
+    else if (plug) nota += ' · EQ plugin sin calibrar: no lo toqué';
+    else if (del.some(x => /\/eq\/eqgain2$/.test(x))) {
+      p.eq.forEach(([i, hz, db, q]) => out.push([E + 'eqfreq' + i, C().inv.eqHz(hz)], [E + 'eqgain' + i, C().inv.eqDb(db)], [E + 'eqq' + i, U().eqQInv(q)], [E + 'eqbandon' + i, 1]));
+      out.push([E + 'eqallon', 1]); nota += ' · EQ ' + p.eq.map(([, hz, db]) => `${U().fmtHz(hz)} ${db > 0 ? '+' : '−'}${Math.abs(db)}`).join(', ');
+    } else nota += ' · sin EQ en este envío';
+    return { out: out.filter(c => c[0]), nota };
+  }
+  function aplicarAux(solo) {
+    if (!C().activo()) { C().grupo([], ''); return; }
+    const ns = solo ? [solo] : [...auxSel].sort(); if (!ns.length) { bit('Marca al menos un envío de monitor.', 'info'); return; }
+    let todos = [], det = [];
+    ns.forEach(n => { const r = cambiosAux(n); if (!r) det.push(`Aux ${n} ${nombreAux(n)}: la consola no mandó sus claves`); else { todos = todos.concat(r.out); det.push(`Aux ${n} <b>${nombreAux(n)}</b>: ${r.nota}`); } });
+    const avisar = t => { bit(t, 'info'); try { window.F26Harrison && F26Harrison.nota && F26Harrison.nota(t); } catch (e) {} };
+    if (!todos.length) { avisar('No pude leer los envíos de monitores. ' + det.join(' · ')); return; }
+    const desc = `Bus Harrison en monitores · ${ns.map(nombreAux).join(', ')}`;
+    if (C().grupo(todos, desc)) avisar(`✅ ${desc}<br><span style="color:var(--dim)">${det.join('<br>')}</span>`);
+  }
+  function pintarAux() {
+    const el = $('haAux'); if (!el) return;
+    const html = [1, 2, 3, 4, 5, 6].map(n => `<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)">
+      <input type="checkbox" data-aux="${n}" ${auxSel.has(n) ? 'checked' : ''}><div style="flex:1"><b>Aux ${n}</b> ${nombreAux(n)}</div>
+      <button class="sec mini" data-auxsolo="${n}" style="width:auto;margin:0">Solo este</button></div>`).join('');
+    if (el.dataset.h !== html) { el.innerHTML = html; el.dataset.h = html; }
+  }
+  function initAux() {
+    const el = $('haAux'); if (!el) return;
+    el.onclick = e => { const s = e.target.closest('[data-auxsolo]'); if (s) { aplicarAux(+s.dataset.auxsolo); return; }
+      const i = e.target.closest('input[data-aux]'); if (i) { const n = +i.dataset.aux; i.checked ? auxSel.add(n) : auxSel.delete(n); try { localStorage.setItem('f26_auxHar', JSON.stringify([...auxSel])); } catch (x) {} } };
+    $('haAuxAplicar').onclick = () => aplicarAux(null);
+    setInterval(() => { if (!$('panelHarrison').hidden) pintarAux(); }, 1000); pintarAux();
   }
   function elegir(id) { if (!PRE.some(x => x.id === id)) return; sel = id; try { localStorage.setItem('f26_mainPre', sel); } catch (x) {} document.getElementById('tabMain').click(); pintar(); bit('Preset «' + PRE.find(x => x.id === id).n + '» elegido. Tócalo en «Aplicar preset al Main» con la banda tocando.', 'info'); }
   window.F26Main = { init, elegir };

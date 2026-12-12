@@ -143,5 +143,5 @@
     setInterval(() => { if (!$('panelHarrison').hidden) pintar(); }, 1000);
     pintar();
   }
-  window.F26Harrison = { init };
+  window.F26Harrison = { init, nota: t => bit(t) };
 })();
