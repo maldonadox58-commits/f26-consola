@@ -182,6 +182,7 @@
     $('mnThrM').onclick = () => mover('thr', -3); $('mnThrP').onclick = () => mover('thr', 3);
     $('mnRatM').onclick = () => mover('rat', -0.5); $('mnRatP').onclick = () => mover('rat', 0.5);
     $('mnClaves').onclick = () => { const t = reporte(); window.NativeNet && NativeNet.share ? NativeNet.share('Claves del Main F-26', t) : (navigator.clipboard && navigator.clipboard.writeText(t)); };
+    $('fxClaves').onclick = () => { const t = reporteFX(); window.NativeNet && NativeNet.share ? NativeNet.share('Claves FX F-26', t) : (navigator.clipboard && navigator.clipboard.writeText(t)); };
     $('mnOn').onclick = () => mover('on'); $('mnLim').onclick = () => mover('lim');
     $('mnAuto').onchange = e => { auto = e.target.checked; bit(auto ? 'Automático del Main activado: mueve el umbral de a 3 dB, como máximo cada 30 s' : 'Automático del Main apagado', 'info'); };
     setInterval(() => {   // muestreo del medidor del Main
@@ -248,6 +249,15 @@
       const i = e.target.closest('input[data-aux]'); if (i) { const n = +i.dataset.aux; i.checked ? auxSel.add(n) : auxSel.delete(n); try { localStorage.setItem('f26_auxHar', JSON.stringify([...auxSel])); } catch (x) {} } };
     $('haAuxAplicar').onclick = () => aplicarAux(null);
     setInterval(() => { if (!$('panelHarrison').hidden) pintarAux(); }, 1000); pintarAux();
+  }
+  // ---- Reverbs FX A / FX B: paso 1, leer sus claves para calibrar presets ----
+  function reporteFX() {
+    const cl = window.F26.cliente && F26.cliente(); if (!cl) return 'Conecta la consola primero.';
+    const todas = todasClaves(cl), raices = [...new Set(todas.map(k => k.split('/')[0]))];
+    const fx = todas.filter(k => /^fx/i.test(k) || /\/(fx|reverb|delay|plate|predelay|decay)/i.test(k));
+    const crudo = k => { let o = cl.zlibData; for (const p of k.split('/')) o = o && o[p]; return o; };
+    const val = k => { const v = C().leer(k); if (v != null && !isNaN(+v)) return (+v).toFixed(4); const o = crudo(k); return o == null ? '—' : (typeof o === 'object' ? '[obj]' : String(o).slice(0, 40)); };
+    return `F-26 Consola · claves de FX (${new Date().toLocaleString('es-DO', { hour12: true })})\nRaíces: ${raices.join(', ')}\n\nFX (${fx.length}):\n${fx.map(k => k + ' = ' + val(k)).join('\n')}`;
   }
   function elegir(id) { if (!PRE.some(x => x.id === id)) return; sel = id; try { localStorage.setItem('f26_mainPre', sel); } catch (x) {} document.getElementById('tabMain').click(); pintar(); bit('Preset «' + PRE.find(x => x.id === id).n + '» elegido. Tócalo en «Aplicar preset al Main» con la banda tocando.', 'info'); }
   window.F26Main = { init, elegir };
