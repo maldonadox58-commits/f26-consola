@@ -28,7 +28,7 @@ Pestaña **Harrison**: lleva el Fat Channel de cada canal al estilo de una conso
 
 ## Óptico F-26
 
-Pestaña **Óptico**: un "plugin virtual" con las perillas de un compresor óptico de válvulas (estilo CL 1A): Threshold, Ratio, Attack, Release, Gain, FIXED/MANUAL e IN/OUT, con aguja de reducción. El sonido lo hace el compresor del Fat Channel de la 16R, sin latencia. **FIXED** usa el attack/release automático de la consola; **MANUAL** usa las perillas. Presets para voz principal, coros, metales, bajo y piano, con umbral calculado del pico real del canal, y un botón para ponerlo en todos los canales por nombre. Todo se deshace con **Deshacer**.
+Pestaña **Óptico**: un "plugin virtual" con las perillas de un compresor óptico de válvulas (estilo CL 1A): Threshold, Ratio, Attack, Release, Gain, FIXED/MANUAL e IN/OUT, con aguja de reducción. El sonido lo hace el compresor del Fat Channel de la 16R, sin latencia. **FIXED** usa el attack/release automático de la consola; **MANUAL** usa las perillas. Presets para voz principal, coros, metales, bajo y piano, con umbral calculado del pico real del canal, y un botón para ponerlo en todos los canales por nombre. Respeta el compresor cargado en cada canal: con el **Tube** (color de válvula) los presets y las perillas mueven su Peak Reduction y Gain; con el estándar usan todas las perillas; el **FET** queda pendiente de calibrar. Botones para pasar el canal a Tube o a estándar. Todo se deshace con **Deshacer**.
 
 ## Registro de canales
 

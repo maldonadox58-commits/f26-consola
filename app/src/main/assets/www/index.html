@@ -279,22 +279,24 @@
   .opsw button{margin:0;background:#123a75;color:#cfe0ff;border:1px solid #0b2752}
   .opsw button.on{background:#f2f2f2;color:#111}
   #opOn.on{background:#ff5a3c;color:#fff}
+  #panelOptico [hidden]{display:none!important}
 </style>
   <div class="card">
     <div class="row"><b style="font-size:15px">Óptico F-26</b><span class="pill">estilo compresor óptico de válvulas · CL 1A</span></div>
     <div class="hint" style="margin-top:4px">Perillas de compresor óptico en la app; el sonido lo hace el <b>compresor del Fat Channel de la 16R</b>, sin latencia. <b>FIXED</b> = attack/release automáticos según la música (como la celda óptica). <b>MANUAL</b> = attack y release tuyos. Soft knee siempre puesto. La 16R no agrega saturación de válvula: lo que se imita es la forma de comprimir.</div>
     <select id="opCanal" style="width:100%;margin-top:10px;padding:9px;border-radius:8px;background:#0b0d10;color:var(--txt);border:1px solid var(--line)"></select>
     <div id="opEst" class="hint" style="margin-top:6px">—</div>
+    <div id="opModelo" style="font-size:13px;margin-top:8px"></div>
   </div>
   <div class="opface">
-    <div class="ttl">ÓPTICO F-26 <small>compresor · 16R</small></div>
+    <div class="ttl">ÓPTICO F-26 <small id="opTitulo">compresor · 16R</small></div>
     <svg class="opvu" id="opVu" viewBox="0 0 200 132" style="display:block;width:100%">
       <text x="100" y="127" font-size="10" text-anchor="middle" fill="#2a1d0a" font-weight="700">GAIN REDUCTION dB</text>
       <g id="opAguja" transform="rotate(50 100 105)"><line x1="100" y1="105" x2="100" y2="22" stroke="#b01010" stroke-width="2"/></g>
       <circle cx="100" cy="105" r="6" fill="#111"/>
     </svg>
     <div style="text-align:center;font-size:13px;font-weight:700" id="opGr">0 dB</div>
-    <div class="opk" id="opW_thr"><span>THRESHOLD</span><input type="range" id="opK_thr"><b id="opV_thr">—</b></div><div class="opk" id="opW_rat"><span>RATIO</span><input type="range" id="opK_rat"><b id="opV_rat">—</b></div><div class="opk" id="opW_atk"><span>ATTACK</span><input type="range" id="opK_atk"><b id="opV_atk">—</b></div><div class="opk" id="opW_rel"><span>RELEASE</span><input type="range" id="opK_rel"><b id="opV_rel">—</b></div><div class="opk" id="opW_gan"><span>GAIN</span><input type="range" id="opK_gan"><b id="opV_gan">—</b></div>
+    <div class="opk" id="opW_thr"><span>THRESHOLD</span><input type="range" id="opK_thr"><b id="opV_thr">—</b></div><div class="opk" id="opW_rat"><span>RATIO</span><input type="range" id="opK_rat"><b id="opV_rat">—</b></div><div class="opk" id="opW_atk"><span>ATTACK</span><input type="range" id="opK_atk"><b id="opV_atk">—</b></div><div class="opk" id="opW_rel"><span>RELEASE</span><input type="range" id="opK_rel"><b id="opV_rel">—</b></div><div class="opk" id="opW_gan"><span>GAIN</span><input type="range" id="opK_gan"><b id="opV_gan">—</b></div><div class="opk" id="opW_tpk"><span>PEAK RED.</span><input type="range" id="opK_tpk"><b id="opV_tpk">—</b></div><div class="opk" id="opW_tgn"><span>GAIN</span><input type="range" id="opK_tgn"><b id="opV_tgn">—</b></div><div id="opFet" class="hint" style="color:#eaf1ff" hidden>Este canal tiene el <b>FET</b> cargado. Todavía no sé mover sus perillas: en la pestaña Harrison › <b>Aprender plugin</b>, elige este canal, mueve en UC Surface Input, Output, Attack, Release y Ratio del FET, guarda lo que marca cada una y mándame la librería. Con eso lo agrego. Mientras, puedes usar Tube o estándar.</div>
     <div class="opsw"><button id="opFixed">FIXED</button><button id="opManual">MANUAL</button><button id="opOn" style="width:90px">IN</button></div>
   </div>
   <div class="card">
