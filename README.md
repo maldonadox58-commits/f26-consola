@@ -26,6 +26,10 @@ Pestaña **Main**: aplica los presets de F-26 Dinámica (orquesta en vivo, voz a
 
 Pestaña **Harrison**: lleva el Fat Channel de cada canal al estilo de una consola Harrison 32 Series — EQ ancho y musical, HPF por instrumento y compresión suave 2:1 con soft knee — según el nombre del canal (voz, coros, metales, bajo, piano, güira, percusión). La pista de música no se toca. Intensidad de 25 % a 150 %. Todo entra como un solo cambio: **Deshacer** lo quita completo (A/B). En **Main** hay además el preset **Bus Harrison**.
 
+## Óptico F-26
+
+Pestaña **Óptico**: un "plugin virtual" con las perillas de un compresor óptico de válvulas (estilo CL 1A): Threshold, Ratio, Attack, Release, Gain, FIXED/MANUAL e IN/OUT, con aguja de reducción. El sonido lo hace el compresor del Fat Channel de la 16R, sin latencia. **FIXED** usa el attack/release automático de la consola; **MANUAL** usa las perillas. Presets para voz principal, coros, metales, bajo y piano, con umbral calculado del pico real del canal, y un botón para ponerlo en todos los canales por nombre. Todo se deshace con **Deshacer**.
+
 ## Registro de canales
 
 - **Guardar registro ahora** guarda nombres, faders, mutes, ganancia, 48V y HPF dentro de la app, con fecha y nota.
