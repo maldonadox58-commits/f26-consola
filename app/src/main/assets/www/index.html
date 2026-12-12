@@ -240,8 +240,14 @@
     <label style="display:block;margin-top:10px;font-size:13px"><input type="checkbox" id="mnAuto" disabled> Automático (en pausa hasta calibrar el compresor del Main)</label>
     <div class="hint">Cada cambio se puede deshacer con <b>Deshacer</b>. Necesita "Control de la consola" activado. El Main de la 16R no tiene ratio, attack ni release: sus presets usan umbral, cantidad de compresión, ganancia y limitador.</div>
   </div>
-  <div class="card"><b>Reverbs FX A / FX B</b> <span class="pill">en preparación</span>
-    <div class="hint" style="margin-top:4px">Para hacer presets de reverb por estilo (merengue, bachata, balada…) la app necesita conocer las perillas de tus FX. <b>Paso 1:</b> con la consola conectada, toca el botón y mándame el texto. <b>Paso 2:</b> cambia en UC Surface el preset de la reverb (o mueve Predelay y Decay) y mándalo otra vez. Con las dos lecturas saco las escalas.</div>
+  <div class="card"><b>Reverbs FX A / FX B</b> <span class="pill">Vintage Plate</span>
+    <div class="hint" style="margin-top:4px">Presets de reverb por estilo para la <b>Vintage Plate Reverb</b> de la 16R, con las escalas calibradas en tu consola. Elige la FX, el estilo y toca Aplicar. <b>Deshacer</b> lo regresa.</div>
+    <div id="rvFx" style="display:flex;gap:6px;margin-top:10px"></div>
+    <div class="kv" id="rvAct" style="grid-template-columns:repeat(5,1fr)"></div>
+    <div id="rvAviso" class="hint" style="margin-top:0"></div>
+    <div id="rvPres" style="display:flex;flex-wrap:wrap;margin-top:6px"></div>
+    <div id="rvTxt" class="hint" style="font-size:13px;line-height:1.45"></div>
+    <button id="rvAplicar">Aplicar preset a la reverb</button>
     <button class="sec" id="fxClaves">Enviar claves de FX</button>
   </div>
   <div class="card"><b>Bitácora del Main</b><div id="mnLog" style="font-size:12px;margin-top:6px;max-height:260px;overflow:auto"></div></div>

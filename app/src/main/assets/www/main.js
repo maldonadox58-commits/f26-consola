@@ -190,7 +190,7 @@
       picos = picos.filter(p => now - p.t < 10000); if (v > -60) picos.push({ t: now, v });
     }, 100);
     setInterval(() => { if (!claves || !claves.thr) claves = buscarClaves(); if (claves && !claves.thr && claves.todas.length > 20) avisoClaves(); automatico(); if (!$('panelMain').hidden) pintar(); }, 1000);
-    pintar(); initAux();
+    pintar(); initAux(); rvInit();
   }
   // ---- Bus Harrison en los envíos de monitores (Aux 1–6) ----
   // Mismo carácter que el Bus Harrison del Main, pensado para cuñas: sin compensación de ganancia
@@ -270,6 +270,52 @@
     const crudo = k => { let o = cl.zlibData; for (const p of k.split('/')) o = o && o[p]; return o; };
     const val = k => { const v = C().leer(k); if (v != null && !isNaN(+v)) return (+v).toFixed(4); const o = crudo(k); return o == null ? '—' : (typeof o === 'object' ? '[obj]' : String(o).slice(0, 40)); };
     return `F-26 Consola · claves de FX (${new Date().toLocaleString('es-DO', { hour12: true })})\nRaíces: ${raices.join(', ')}\n\nFX (${fx.length}):\n${fx.map(k => k + ' = ' + val(k)).join('\n')}`;
+  }
+  // ---- Reverbs FX A / FX B (Vintage Plate) — escalas calibradas con UC Surface el 12 dic 2026 ----
+  // predelay 0–120 ms lineal · reflection 0–1 · LPF 1–15 kHz log · LF damp 20 Hz × 175^v (204 Hz = 0.45, 670 Hz = 0.68) · LF damp gain −12…0 dB
+  const PLATE = 0.375;
+  const RV = {
+    pre: { k: 'predelay', v: ms => Math.max(0, Math.min(1, ms / 120)), x: v => v * 120, f: x => x.toFixed(1) + ' ms', n: 'Predelay' },
+    ref: { k: 'reflection', v: r => Math.max(0, Math.min(1, r)), x: v => v, f: x => x.toFixed(2), n: 'Reflection' },
+    lpf: { k: 'lpf', v: hz => Math.max(0, Math.min(1, Math.log(hz / 1000) / Math.log(15))), x: v => 1000 * Math.pow(15, v), f: x => (x / 1000).toFixed(2) + ' kHz', n: 'LPF' },
+    lff: { k: 'lfdamp_freq', v: hz => Math.max(0, Math.min(1, Math.log(hz / 20) / Math.log(175))), x: v => 20 * Math.pow(175, v), f: x => x.toFixed(1) + ' Hz', n: 'LF Damp Freq' },
+    lfg: { k: 'lfdamp_gain', v: db => Math.max(0, Math.min(1, (db + 12) / 12)), x: v => v * 12 - 12, f: x => x.toFixed(2) + ' dB', n: 'LF Damp Gain' },
+  };
+  const RV_PRE = [
+    { id: 'mer', n: 'Merengue / tempo rápido', pre: 30, ref: 0.40, lpf: 7000, lff: 250, lfg: -10, txt: 'Corta y limpia: le da espacio a la voz sin enturbiar la güira ni el bajo.' },
+    { id: 'sal', n: 'Salsa', pre: 40, ref: 0.45, lpf: 8000, lff: 250, lfg: -9, txt: 'Un poco más de cola que el merengue; los metales siguen al frente.' },
+    { id: 'bac', n: 'Bachata', pre: 60, ref: 0.60, lpf: 9000, lff: 220, lfg: -8, txt: 'Voz con más ambiente y la letra clara gracias al predelay.' },
+    { id: 'bal', n: 'Balada / bolero', pre: 80, ref: 0.75, lpf: 10000, lff: 180, lfg: -6, txt: 'Cola larga y brillante para voces lentas.' },
+    { id: 'met', n: 'Metales', pre: 25, ref: 0.45, lpf: 7000, lff: 300, lfg: -10, txt: 'Para la FX de trompetas y saxo: ambiente sin que se pierda el ataque.' },
+    { id: 'dis', n: 'Discurso / acto', pre: 20, ref: 0.25, lpf: 6000, lff: 300, lfg: -12, txt: 'Casi seca: solo quita lo "muerto" de la voz hablada, sin restar inteligibilidad.' },
+  ];
+  let rvFx = 1, rvSel = 'mer'; try { rvFx = +localStorage.getItem('f26_rvFx') || 1; rvSel = localStorage.getItem('f26_rvSel') || 'mer'; } catch (e) {}
+  const rvLeer = (n, id) => { const v = C().leer(`fx/ch${n}/plugin/${RV[id].k}`); return v == null ? null : +v; };
+  function rvPintar() {
+    if (!$('rvFx')) return;
+    $('rvFx').innerHTML = [1, 2].map(n => `<button class="${n === rvFx ? '' : 'sec'}" data-fx="${n}" style="width:auto;margin:0">FX ${n === 1 ? 'A' : 'B'}</button>`).join('');
+    $('rvPres').innerHTML = RV_PRE.map(p => `<button class="${p.id === rvSel ? '' : 'sec'} mini" data-rv="${p.id}">${p.n}</button>`).join('');
+    const p = RV_PRE.find(x => x.id === rvSel);
+    $('rvTxt').innerHTML = `<b>${p.n}</b>: ${p.txt}<br>Predelay ${p.pre} ms · Reflection ${p.ref} · LPF ${(p.lpf / 1000).toFixed(1)} kHz · LF Damp ${p.lff} Hz / ${p.lfg} dB`;
+    const t = C().leer(`fx/ch${rvFx}/type`);
+    const act = Object.keys(RV).map(id => { const v = rvLeer(rvFx, id); return `<div><b>${v == null ? '—' : RV[id].f(RV[id].x(v))}</b><span>${RV[id].n}</span></div>`; }).join('');
+    $('rvAct').innerHTML = act;
+    $('rvAviso').innerHTML = t == null ? 'Conecta la consola para ver la reverb.' : Math.abs(+t - PLATE) > 0.01 ? '<span style="color:#f5a623">Esta FX no tiene cargada la Vintage Plate: los presets solo funcionan con ella.</span>' : 'FX con Vintage Plate Reverb.';
+  }
+  function rvAplicar() {
+    const t = C().leer(`fx/ch${rvFx}/type`);
+    if (t != null && Math.abs(+t - PLATE) > 0.01) { bit('La FX elegida no tiene la Vintage Plate cargada: no apliqué el preset.', 'info'); return; }
+    const p = RV_PRE.find(x => x.id === rvSel), B = `fx/ch${rvFx}/plugin/`;
+    const cambios = Object.keys(RV).map(id => [B + RV[id].k, RV[id].v(p[id])]);
+    if (C().grupo(cambios, `Reverb FX ${rvFx === 1 ? 'A' : 'B'}: ${p.n}`)) bit(`Reverb FX ${rvFx === 1 ? 'A' : 'B'} → <b>${p.n}</b> · predelay ${p.pre} ms · reflection ${p.ref} · LPF ${(p.lpf / 1000).toFixed(1)} kHz · LF damp ${p.lff} Hz / ${p.lfg} dB`, 'info');
+    rvPintar();
+  }
+  function rvInit() {
+    if (!$('rvFx')) return;
+    $('rvFx').onclick = e => { const b = e.target.closest('[data-fx]'); if (!b) return; rvFx = +b.dataset.fx; try { localStorage.setItem('f26_rvFx', rvFx); } catch (x) {} rvPintar(); };
+    $('rvPres').onclick = e => { const b = e.target.closest('[data-rv]'); if (!b) return; rvSel = b.dataset.rv; try { localStorage.setItem('f26_rvSel', rvSel); } catch (x) {} rvPintar(); };
+    $('rvAplicar').onclick = rvAplicar;
+    setInterval(() => { if (!$('panelMain').hidden) rvPintar(); }, 1000); rvPintar();
   }
   function elegir(id) { if (!PRE.some(x => x.id === id)) return; sel = id; try { localStorage.setItem('f26_mainPre', sel); } catch (x) {} document.getElementById('tabMain').click(); pintar(); bit('Preset «' + PRE.find(x => x.id === id).n + '» elegido. Tócalo en «Aplicar preset al Main» con la banda tocando.', 'info'); }
   window.F26Main = { init, elegir };
