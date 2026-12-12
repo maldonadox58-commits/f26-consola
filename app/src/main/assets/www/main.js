@@ -199,6 +199,10 @@
   const AUX_HAR = { r: 2, atk: 30, rel: 150, thr: -10, mk: 0,
     eq: [[2, 100, 1, 0.7], [3, 350, -1, 0.7], [4, 2500, -1, 1.0], [5, 10000, 0.5, 0.6]],
     pas: { bf: 60, bb: 2, ba: 2, hf: 10, hb: 1, bw: 5, as: 20, ha: 1 } };
+  // In-ears (por nombre): sin riesgo de feedback → más aire, Tube un poco más firme y limitador encendido para proteger el oído
+  const AUX_IEM = { eq: [[2, 100, 1, 0.7], [3, 350, -1, 0.7], [4, 2500, -1, 1.0], [5, 10000, 1.5, 0.6]], pas: { bf: 60, bb: 2, ba: 2, hf: 10, hb: 2, bw: 5, as: 20, ha: 1 }, peak: 35 };
+  const TUBE_PEAK_CUNA = 30;
+  const esInEar = n => /in.?-?\s*e+a?r|iem|o[ií]do/i.test(nombreAux(n));
   let auxSel = new Set([1, 2, 3, 4, 5, 6]); try { const v = JSON.parse(localStorage.getItem('f26_auxHar') || 'null'); if (Array.isArray(v)) auxSel = new Set(v); } catch (e) {}
   const nombreAux = n => { const d = (C() && C().geqDestinos ? C().geqDestinos() : []).find(x => x.id === 'aux' + n); return (d && d.nombre) || ('Aux ' + n); };
   function eqPluginDe(B) {
@@ -209,14 +213,19 @@
   function cambiosAux(n) {
     const B = `aux/ch${n}`, cl = window.F26.cliente && F26.cliente(); if (!cl) return null;
     const del = todasClaves(cl).filter(k => k.startsWith(B + '/')); if (!del.length) return null;
-    const f = re => del.find(k => re.test(k)) || null, p = AUX_HAR, out = [];
+    const iem = esInEar(n), p = iem ? { ...AUX_HAR, eq: AUX_IEM.eq, pas: AUX_IEM.pas } : AUX_HAR;
+    const f = re => del.find(k => re.test(k)) || null, out = [];
     const k = { model: f(/\/opt\/compmodel$/), thr: f(/\/comp\/threshold$/), rat: f(/\/comp\/ratio$/), atk: f(/\/comp\/attack$/), rel: f(/\/comp\/release$/), gain: f(/\/comp\/gain$/), knee: f(/\/comp\/softknee$/), autom: f(/\/comp\/automode$/), on: f(/\/comp\/on$/) };
     let nota = '';
     const mod = k.model ? +(C().leer(k.model) || 0) : 0;
-    if (mod >= 0.05) { const pk = C().leer(B + '/comp/peak'), gn = C().leer(B + '/comp/gain');
-      nota += mod < 0.15 ? `tiene el TubeComp cargado: respeté tus ajustes (peak ${pk == null ? '—' : Math.round(pk * 100)}, gain ${gn == null ? '—' : Math.round(gn * 100)})` : 'tiene el FET cargado: no lo toqué'; }
+    if (mod >= 0.05 && mod < 0.15) {   // TubeComp: se ajusta el Peak; el Gain (volumen del monitor) no se toca
+      const pkK = f(/\/comp\/peak$/) || B + '/comp/peak', pk = iem ? AUX_IEM.peak : TUBE_PEAK_CUNA, gn = C().leer(B + '/comp/gain');
+      out.push([pkK, pk / 100]); if (k.on) out.push([k.on, 1]);
+      nota += `TubeComp: peak ${pk} (gain ${gn == null ? '—' : Math.round(gn * 100)} sin tocar)`; }
+    else if (mod >= 0.15) nota += 'tiene el FET cargado: no lo toqué';
     else if (k.thr) { out.push( [k.thr, U().inv2.thr(p.thr)], [k.rat, U().inv2.ratio(p.r)], [k.atk, U().compAtk.v(p.atk)], [k.rel, U().compRel.v(p.rel)], [k.gain, U().inv2.gain(p.mk)], [k.knee, 1], [k.autom, 0], [k.on, 1]); nota += `comp 2:1 umbral ${p.thr} dB`; }
     else nota += 'sin compresor en este envío';
+    if (iem) { const lim = f(/\/limit\/limiteron$/); if (lim) { out.push([lim, 1]); nota += ' · limitador ON (in-ear)'; } }
     const E = B + '/eq/', plug = eqPluginDe(B);
     if (plug === PAS_NOM) { const v = p.pas;
       out.push([E + 'bfreq', PAS.bf.indexOf(v.bf) / (PAS.bf.length - 1)], [E + 'bboost', v.bb / 10], [E + 'batten', v.ba / 10], [E + 'mfreq', PAS.hf.indexOf(v.hf) / (PAS.hf.length - 1)],
@@ -242,7 +251,7 @@
   function pintarAux() {
     const el = $('haAux'); if (!el) return;
     const html = [1, 2, 3, 4, 5, 6].map(n => `<div style="display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)">
-      <input type="checkbox" data-aux="${n}" ${auxSel.has(n) ? 'checked' : ''}><div style="flex:1"><b>Aux ${n}</b> ${nombreAux(n)}</div>
+      <input type="checkbox" data-aux="${n}" ${auxSel.has(n) ? 'checked' : ''}><div style="flex:1"><b>Aux ${n}</b> ${nombreAux(n)} <span style="color:var(--dim);font-size:12px">${esInEar(n) ? 'in-ear' : 'cuña'}</span></div>
       <button class="sec mini" data-auxsolo="${n}" style="width:auto;margin:0">Solo este</button></div>`).join('');
     if (el.dataset.h !== html) { el.innerHTML = html; el.dataset.h = html; }
   }
