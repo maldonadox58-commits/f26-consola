@@ -212,7 +212,10 @@
     const f = re => del.find(k => re.test(k)) || null, p = AUX_HAR, out = [];
     const k = { model: f(/\/opt\/compmodel$/), thr: f(/\/comp\/threshold$/), rat: f(/\/comp\/ratio$/), atk: f(/\/comp\/attack$/), rel: f(/\/comp\/release$/), gain: f(/\/comp\/gain$/), knee: f(/\/comp\/softknee$/), autom: f(/\/comp\/automode$/), on: f(/\/comp\/on$/) };
     let nota = '';
-    if (k.thr) { out.push([k.model, 0], [k.thr, U().inv2.thr(p.thr)], [k.rat, U().inv2.ratio(p.r)], [k.atk, U().compAtk.v(p.atk)], [k.rel, U().compRel.v(p.rel)], [k.gain, U().inv2.gain(p.mk)], [k.knee, 1], [k.autom, 0], [k.on, 1]); nota += `comp 2:1 umbral ${p.thr} dB`; }
+    const mod = k.model ? +(C().leer(k.model) || 0) : 0;
+    if (mod >= 0.05) { const pk = C().leer(B + '/comp/peak'), gn = C().leer(B + '/comp/gain');
+      nota += mod < 0.15 ? `tiene el TubeComp cargado: respeté tus ajustes (peak ${pk == null ? '—' : Math.round(pk * 100)}, gain ${gn == null ? '—' : Math.round(gn * 100)})` : 'tiene el FET cargado: no lo toqué'; }
+    else if (k.thr) { out.push( [k.thr, U().inv2.thr(p.thr)], [k.rat, U().inv2.ratio(p.r)], [k.atk, U().compAtk.v(p.atk)], [k.rel, U().compRel.v(p.rel)], [k.gain, U().inv2.gain(p.mk)], [k.knee, 1], [k.autom, 0], [k.on, 1]); nota += `comp 2:1 umbral ${p.thr} dB`; }
     else nota += 'sin compresor en este envío';
     const E = B + '/eq/', plug = eqPluginDe(B);
     if (plug === PAS_NOM) { const v = p.pas;
