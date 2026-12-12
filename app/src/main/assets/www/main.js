@@ -266,7 +266,7 @@
   function reporteFX() {
     const cl = window.F26.cliente && F26.cliente(); if (!cl) return 'Conecta la consola primero.';
     const todas = todasClaves(cl), raices = [...new Set(todas.map(k => k.split('/')[0]))];
-    const fx = todas.filter(k => /^fx/i.test(k) || /\/(fx|reverb|delay|plate|predelay|decay)/i.test(k));
+    const fx = todas.filter(k => /^fx\//.test(k));   // solo los procesadores de efecto (el resto ya se leyó)
     const crudo = k => { let o = cl.zlibData; for (const p of k.split('/')) o = o && o[p]; return o; };
     const val = k => { const v = C().leer(k); if (v != null && !isNaN(+v)) return (+v).toFixed(4); const o = crudo(k); return o == null ? '—' : (typeof o === 'object' ? '[obj]' : String(o).slice(0, 40)); };
     return `F-26 Consola · claves de FX (${new Date().toLocaleString('es-DO', { hour12: true })})\nRaíces: ${raices.join(', ')}\n\nFX (${fx.length}):\n${fx.map(k => k + ' = ' + val(k)).join('\n')}`;
